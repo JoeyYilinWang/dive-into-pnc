@@ -15,7 +15,7 @@ subtitle: "从底层数学推导、物理直觉到可交互仿真实验"
 
 ## PNC 知识体系与当前进度 {.unnumbered}
 
-::: {.roadmap-grid}
+:::: {.roadmap-grid}
 ::: {.roadmap-card}
 #### 1. 规划篇 · 前端路径搜索
 在障碍物地图中寻找拓扑可行的无碰撞几何路径：A*、Dijkstra、JPS、RRT / RRT*、Kinodynamic Hybrid A*。
@@ -30,7 +30,7 @@ subtitle: "从底层数学推导、物理直觉到可交互仿真实验"
 #### 3. 控制篇 · 轨迹跟踪控制
 将期望轨迹转化为底层执行器指令：多旋翼动力学、微分平坦性、级联 PID、SE(3) 几何控制、MPC。
 :::
-:::
+::::
 
 ### 章节清单 {.unnumbered}
 
