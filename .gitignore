@@ -1,0 +1,13 @@
+# Quarto build outputs
+/_book/
+/.quarto/
+/_freeze/
+
+# Python / Jupyter
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+
+# macOS
+.DS_Store

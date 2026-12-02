@@ -1,0 +1,19 @@
+---
+title: "轨迹跟踪控制导论"
+subtitle: "控制篇（Motion Control）"
+---
+
+## 本模块定位
+
+**控制模块（Control）** 位于规划模块的下游：当后端轨迹优化输出光滑的位置、速度、加速度乃至 Jerk/Snap 参考轨迹 $p_{\mathrm{ref}}(t)$ 后，控制器需要结合多旋翼动力学与微分平坦性，将其转化为稳定的姿态、推力或电机转速指令。
+
+::: {.callout-note}
+本模块笔记正在规划中。当前可先阅读后端轨迹规划核心篇：[从分段多项式到截断幂基与 B 样条](../planning/trajectory/piecewise_poly_to_bspline.qmd)。
+:::
+
+## 计划收录主题
+
+- **多旋翼刚体动力学与微分平坦性（Differential Flatness）**
+- **级联 PID 位置—速度—姿态控制回路**
+- **SE(3) 几何非线性控制器（Lee Controller）**
+- **模型预测控制（MPC）与轨迹跟踪约束处理**

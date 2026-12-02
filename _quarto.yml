@@ -1,0 +1,44 @@
+project:
+  type: book
+  output-dir: _book
+
+lang: zh-Hans
+
+book:
+  title: "动手学飞行器规划与控制（Dive into PNC）"
+  subtitle: "从底层数学推导到可交互仿真实验"
+  author: "JoeyYilinWang"
+  date: last-modified
+  repo-url: https://github.com/JoeyYilinWang/dive-into-pnc
+  repo-branch: main
+  repo-actions: [edit, issue]
+  search: true
+  reader-mode: true
+  page-navigation: true
+  chapters:
+    - index.qmd
+    - part: "规划篇 · 前端路径搜索"
+      chapters:
+        - planning/frontend/overview.qmd
+    - part: "规划篇 · 后端轨迹优化"
+      chapters:
+        - planning/trajectory/piecewise_poly_to_bspline.qmd
+    - part: "控制篇 · 轨迹跟踪控制"
+      chapters:
+        - control/overview.qmd
+
+format:
+  html:
+    theme:
+      light: cosmo
+      dark: darkly
+    css: styles/custom.css
+    toc: true
+    toc-depth: 3
+    toc-title: "本页目录"
+    number-sections: false
+    html-math-method: katex
+    code-copy: true
+    code-overflow: wrap
+    smooth-scroll: true
+    anchor-sections: true

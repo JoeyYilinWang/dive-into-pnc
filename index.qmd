@@ -1,0 +1,60 @@
+---
+title: "动手学飞行器规划与控制（Dive into PNC）"
+subtitle: "从底层数学推导、物理直觉到可交互仿真实验"
+---
+
+## 关于这套系列笔记 {.unnumbered}
+
+本系列围绕无人机与移动机器人的 **PNC（Planning & Control，规划与控制）** 底层算法展开，力求兼顾三个维度：
+
+1. **严密但不跳跃的数学推导**：把论文与代码中省略的“为什么”彻底推通；
+2. **直观的几何与物理画面**：用可交互画布亲手拖动参数、验证性质；
+3. **可复现的工程验证代码**：用精简的 Python / NumPy 脚本交叉检验理论结论。
+
+---
+
+## PNC 知识体系与当前进度 {.unnumbered}
+
+::: {.roadmap-grid}
+::: {.roadmap-card}
+#### 1. 规划篇 · 前端路径搜索
+在障碍物地图中寻找拓扑可行的无碰撞几何路径：A*、Dijkstra、JPS、RRT / RRT*、Kinodynamic Hybrid A*。
+:::
+
+::: {.roadmap-card}
+#### 2. 规划篇 · 后端轨迹优化
+将前端粗糙路径转化为时间参数化、高阶连续、满足动力学与避障约束的光滑轨迹：分段多项式、Minimum Snap、**B 样条**、MINCO。
+:::
+
+::: {.roadmap-card}
+#### 3. 控制篇 · 轨迹跟踪控制
+将期望轨迹转化为底层执行器指令：多旋翼动力学、微分平坦性、级联 PID、SE(3) 几何控制、MPC。
+:::
+:::
+
+### 章节清单 {.unnumbered}
+
+| 所属模块 | 章节 | 状态 | 核心关键词 |
+| :--- | :--- | :--- | :--- |
+| **规划 · 前端搜索** | [前端路径搜索导论](planning/frontend/overview.qmd) | 规划中 | A* / JPS / RRT* / Hybrid A* |
+| **规划 · 后端轨迹** | [从分段多项式到截断幂基与 B 样条](planning/trajectory/piecewise_poly_to_bspline.qmd) | **已完成（含交互实验）** | $C^n$ 连续性、自由度账本、截断幂基、B 样条控制点 |
+| **控制 · 轨迹跟踪** | [轨迹跟踪控制导论](control/overview.qmd) | 规划中 | 微分平坦、SE(3) 控制、MPC |
+
+---
+
+## 本地预览与发布说明 {.unnumbered}
+
+如果你在本地电脑上继续编写新章节，安装 [Quarto CLI](https://quarto.org/) 后即可实时预览：
+
+```bash
+# macOS 安装 Quarto
+brew install --cask quarto
+
+# 本地启动实时预览服务器（保存 .qmd 自动刷新）
+quarto preview
+
+# 构建完整静态网站到 _book/ 目录
+quarto render
+```
+
+将本仓库推送到 GitHub 并在仓库设置中启用 **GitHub Pages（Source 选择 GitHub Actions）** 后，每次 `git push` 都会自动构建并更新线上站点。

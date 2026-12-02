@@ -1,0 +1,317 @@
+/* ============================================================
+   PNC Quarto Book Custom Theme
+   Combines clean navy academic typography with modern interactive UI
+   ============================================================ */
+
+:root {
+  --pnc-navy: #1b365d;
+  --pnc-navy-dark: #142947;
+  --pnc-blue: #2563a6;
+  --pnc-blue-soft: #f0f5fa;
+  --pnc-border: #d8e0ea;
+  --pnc-card-bg: #f8fafc;
+  --pnc-muted: #64748b;
+}
+
+body.quarto-dark {
+  --pnc-navy: #93c5fd;
+  --pnc-navy-dark: #1e293b;
+  --pnc-blue: #60a5fa;
+  --pnc-blue-soft: rgba(59, 130, 246, 0.12);
+  --pnc-border: #334155;
+  --pnc-card-bg: #1e293b;
+  --pnc-muted: #94a3b8;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", "Noto Sans CJK SC", "Helvetica Neue", Arial, sans-serif;
+  line-height: 1.8;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Title banner styling */
+#title-block-header.quarto-title-block {
+  background: linear-gradient(135deg, #1b365d 0%, #142947 100%);
+  color: #ffffff;
+  padding: 28px 32px 24px;
+  border-radius: 10px;
+  margin-bottom: 28px;
+}
+
+#title-block-header .title {
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 1.85rem;
+  margin-bottom: 0.4rem;
+}
+
+#title-block-header .subtitle {
+  color: #cbd5e1;
+  font-size: 1rem;
+  margin-bottom: 0;
+}
+
+#title-block-header .quarto-title-meta {
+  color: #94a3b8;
+  margin-top: 12px;
+}
+
+/* Section headings with navy accent bar */
+main.content h2 {
+  color: var(--pnc-navy);
+  border-bottom: none;
+  border-left: 4px solid var(--pnc-blue);
+  padding-left: 12px;
+  margin-top: 2.2rem;
+  margin-bottom: 1rem;
+  font-weight: 700;
+  font-size: 1.38rem;
+}
+
+main.content h3 {
+  color: var(--pnc-blue);
+  margin-top: 1.65rem;
+  margin-bottom: 0.75rem;
+  font-weight: 700;
+  font-size: 1.12rem;
+}
+
+/* Tables */
+main.content table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 1.2rem 0 1.5rem;
+  border: 1px solid var(--pnc-border);
+  font-size: 0.94rem;
+}
+
+main.content table thead th {
+  background-color: #1b365d;
+  color: #ffffff;
+  font-weight: 600;
+  padding: 10px 14px;
+  border-bottom: none;
+}
+
+body.quarto-dark main.content table thead th {
+  background-color: #1e3a5f;
+}
+
+main.content table tbody td {
+  padding: 10px 14px;
+  border-top: 1px solid var(--pnc-border);
+  vertical-align: top;
+}
+
+/* Callouts polish */
+div.callout {
+  border-radius: 6px;
+}
+
+/* Proof / highlight box */
+.proof-box {
+  background: var(--pnc-blue-soft);
+  border-left: 4px solid var(--pnc-navy);
+  border-radius: 6px;
+  padding: 16px 20px;
+  margin: 1.25rem 0;
+}
+
+.proof-box-title {
+  font-weight: 700;
+  color: var(--pnc-navy);
+  margin-bottom: 8px;
+}
+
+/* Flowchart overview */
+.pnc-flowchart {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  margin: 1.4rem 0;
+}
+
+.pnc-flow-node {
+  background: var(--pnc-card-bg);
+  border: 1px solid var(--pnc-border);
+  border-radius: 8px;
+  padding: 14px 20px;
+  text-align: center;
+  color: var(--pnc-navy);
+}
+
+.pnc-flow-sub {
+  margin-top: 5px;
+  font-size: 0.88rem;
+  color: var(--pnc-muted);
+}
+
+.pnc-flow-arrow {
+  text-align: center;
+  color: var(--pnc-muted);
+  font-size: 0.9rem;
+  padding: 8px 10px;
+  line-height: 1.65;
+}
+
+/* Interactive Lab Cards */
+.interactive-lab {
+  background: var(--pnc-card-bg);
+  border: 1px solid var(--pnc-border);
+  border-radius: 10px;
+  padding: 18px 20px 20px;
+  margin: 1.5rem 0 1.8rem;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+}
+
+.lab-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.lab-badge {
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #1b365d;
+  color: #ffffff;
+}
+
+.lab-title {
+  font-weight: 700;
+  font-size: 1.02rem;
+  color: var(--pnc-navy);
+  margin: 0;
+}
+
+.lab-desc {
+  font-size: 0.9rem;
+  color: var(--pnc-muted);
+  margin: 0 0 12px;
+}
+
+.lab-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 12px;
+  font-size: 0.9rem;
+}
+
+.lab-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  cursor: pointer;
+}
+
+.lab-controls input[type="range"] {
+  width: 170px;
+  accent-color: #2563a6;
+}
+
+.lab-btn {
+  padding: 4px 12px;
+  font-size: 0.85rem;
+  border-radius: 6px;
+  border: 1px solid var(--pnc-border);
+  background: transparent;
+  color: var(--pnc-navy);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.lab-btn:hover {
+  background: var(--pnc-blue-soft);
+  border-color: var(--pnc-blue);
+}
+
+.lab-canvas-wrap {
+  width: 100%;
+  background: #ffffff;
+  border: 1px solid var(--pnc-border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+body.quarto-dark .lab-canvas-wrap {
+  background: #0f172a;
+}
+
+.lab-canvas-wrap canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: none;
+}
+
+.lab-readout {
+  margin-top: 10px;
+  font-size: 0.88rem;
+  color: var(--pnc-muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.lab-readout strong {
+  color: var(--pnc-navy);
+}
+
+/* Roadmap cards on index page */
+.roadmap-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 16px;
+  margin: 1.2rem 0 1.8rem;
+}
+
+.roadmap-card {
+  background: var(--pnc-card-bg);
+  border: 1px solid var(--pnc-border);
+  border-radius: 10px;
+  padding: 18px 20px;
+}
+
+.roadmap-card h4 {
+  margin: 0 0 8px;
+  color: var(--pnc-navy);
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
+.roadmap-card p {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--pnc-muted);
+}
+
+.status-tag {
+  display: inline-block;
+  font-size: 0.72rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.status-done {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.status-wip {
+  background: #e0f2fe;
+  color: #075985;
+}

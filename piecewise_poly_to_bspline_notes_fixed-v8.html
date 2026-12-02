@@ -1,0 +1,1201 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>从分段多项式到截断幂基与 B 样条：完整数学推导笔记</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+  <style>
+    :root {
+      --navy: #1b365d;
+      --navy-dark: #142947;
+      --blue: #2563a6;
+      --blue-accent: #2b6cb0;
+      --text: #2c3e50;
+      --text-muted: #64748b;
+      --border: #d8e0ea;
+      --bg-page: #f1f5f9;
+      --bg-card: #ffffff;
+      --note-bg: #f0f5fa;
+      --note-border: #2b6cb0;
+      --important-bg: #fdf6ec;
+      --important-border: #c97a2b;
+      --important-title: #b45309;
+      --tip-bg: #eef7f1;
+      --tip-border: #2e8b57;
+      --tip-title: #1f6f43;
+      --flow-bg: #f4f7fa;
+      --flow-border: #cbd5e1;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      padding: 32px 16px 64px;
+      background-color: var(--bg-page);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Helvetica Neue", Arial, sans-serif;
+      font-size: 16px;
+      line-height: 1.8;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .document {
+      max-width: 920px;
+      margin: 0 auto;
+      background: var(--bg-card);
+      border-radius: 10px;
+      box-shadow: 0 8px 30px rgba(15, 23, 42, 0.08);
+      overflow: hidden;
+    }
+
+    /* Header Banner */
+    .doc-header {
+      background: linear-gradient(135deg, var(--navy) 0%, var(--navy-dark) 100%);
+      color: #ffffff;
+      padding: 36px 48px 30px;
+    }
+
+    .doc-header h1 {
+      margin: 0 0 10px;
+      font-size: 28px;
+      font-weight: 700;
+      line-height: 1.35;
+      letter-spacing: 0.02em;
+    }
+
+    .doc-header .subtitle {
+      margin: 0;
+      color: #b8c8dc;
+      font-size: 15px;
+      font-weight: 400;
+    }
+
+    /* Quick TOC Nav */
+    .toc-nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 14px 48px;
+      background: #f8fafc;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .toc-nav a {
+      font-size: 13.5px;
+      color: var(--navy);
+      text-decoration: none;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .toc-nav a:hover {
+      background: var(--note-bg);
+      border-color: var(--blue-accent);
+      color: var(--blue);
+    }
+
+    /* Main Content */
+    .doc-body {
+      padding: 32px 48px 52px;
+    }
+
+    .intro {
+      margin: 0 0 28px;
+      color: #334155;
+      font-size: 15.5px;
+    }
+
+    section {
+      margin-top: 36px;
+    }
+
+    section:first-of-type {
+      margin-top: 12px;
+    }
+
+    /* Section Headings */
+    h2.section-title {
+      margin: 0 0 18px;
+      padding: 2px 0 2px 14px;
+      border-left: 4px solid var(--blue-accent);
+      color: var(--navy);
+      font-size: 21px;
+      font-weight: 700;
+      line-height: 1.4;
+    }
+
+    h3.subsection-title {
+      margin: 26px 0 12px;
+      color: var(--blue);
+      font-size: 17px;
+      font-weight: 700;
+      line-height: 1.45;
+    }
+
+    p {
+      margin: 0 0 14px;
+    }
+
+    ul, ol {
+      margin: 8px 0 16px;
+      padding-left: 24px;
+    }
+
+    li {
+      margin-bottom: 8px;
+    }
+
+    li > ul, li > ol {
+      margin-top: 6px;
+      margin-bottom: 6px;
+    }
+
+    strong {
+      color: #1e293b;
+      font-weight: 600;
+    }
+
+    /* Tables */
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      margin: 18px 0 22px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 15px;
+      border: 1px solid var(--border);
+    }
+
+    thead th {
+      background: var(--navy);
+      color: #ffffff;
+      font-weight: 600;
+      text-align: left;
+      padding: 11px 14px;
+      border-right: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    thead th:last-child {
+      border-right: none;
+    }
+
+    tbody td {
+      padding: 11px 14px;
+      border-top: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    tbody td:last-child {
+      border-right: none;
+    }
+
+    tbody tr:nth-child(even) {
+      background: #f8fafc;
+    }
+
+    tbody tr.total-row {
+      background: #f1f5f9;
+      font-weight: 700;
+    }
+
+    tbody tr.total-row td {
+      color: var(--navy);
+    }
+
+    /* Callout Boxes */
+    .callout {
+      margin: 20px 0 22px;
+      padding: 16px 20px;
+      border-radius: 6px;
+      border-left: 4px solid var(--note-border);
+      background: var(--note-bg);
+    }
+
+    .callout-title {
+      font-weight: 700;
+      font-size: 15px;
+      margin: 0 0 8px;
+      color: var(--blue);
+    }
+
+    .callout p:last-child,
+    .callout ul:last-child,
+    .callout ol:last-child {
+      margin-bottom: 0;
+    }
+
+    .callout.important {
+      background: var(--important-bg);
+      border-left-color: var(--important-border);
+    }
+
+    .callout.important .callout-title {
+      color: var(--important-title);
+    }
+
+    .callout.tip {
+      background: var(--tip-bg);
+      border-left-color: var(--tip-border);
+    }
+
+    .callout.tip .callout-title {
+      color: var(--tip-title);
+    }
+
+    .callout.proof {
+      background: #f4f7fb;
+      border-left-color: var(--navy);
+    }
+
+    .callout.proof .callout-title {
+      color: var(--navy);
+    }
+
+    /* Math Styling (works cleanly for both KaTeX and native MathML fallback) */
+    math {
+      font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", "Times New Roman", serif;
+      font-size: 1.04em;
+    }
+
+    .math-inline {
+      white-space: nowrap;
+    }
+
+    .math-block {
+      margin: 18px 0;
+      padding: 6px 4px;
+      text-align: center;
+      overflow-x: auto;
+      overflow-y: hidden;
+    }
+
+    .math-block .katex-display {
+      margin: 0;
+    }
+
+    .formula-caption {
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 13.5px;
+      margin: -10px 0 18px;
+    }
+
+    /* Flowchart Overview (Section 5) */
+    .flowchart {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      margin: 22px 0 12px;
+    }
+
+    .flow-node {
+      background: var(--flow-bg);
+      border: 1px solid var(--flow-border);
+      border-radius: 8px;
+      padding: 15px 22px;
+      text-align: center;
+      font-size: 15.5px;
+      color: var(--navy);
+    }
+
+    .flow-node .flow-sub {
+      margin-top: 6px;
+      font-size: 13.5px;
+      color: var(--text-muted);
+      font-weight: 400;
+    }
+
+    .flow-arrow {
+      text-align: center;
+      color: #475569;
+      font-size: 14px;
+      padding: 10px 12px;
+      line-height: 1.7;
+    }
+
+    /* Footer */
+    .doc-footer {
+      border-top: 1px solid var(--border);
+      padding: 18px 48px;
+      background: #f8fafc;
+      color: var(--text-muted);
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    /* Responsive */
+    @media (max-width: 720px) {
+      body {
+        padding: 0;
+        background: var(--bg-card);
+      }
+
+      .document {
+        border-radius: 0;
+        box-shadow: none;
+      }
+
+      .doc-header {
+        padding: 26px 20px 22px;
+      }
+
+      .doc-header h1 {
+        font-size: 22px;
+      }
+
+      .toc-nav {
+        padding: 12px 20px;
+      }
+
+      .doc-body {
+        padding: 24px 20px 36px;
+      }
+
+      .doc-footer {
+        padding: 14px 20px;
+      }
+    }
+
+    /* Print Styles */
+    @media print {
+      body {
+        background: #ffffff;
+        padding: 0;
+        font-size: 13.5px;
+      }
+
+      .document {
+        box-shadow: none;
+        border-radius: 0;
+        max-width: none;
+      }
+
+      .toc-nav {
+        display: none;
+      }
+
+      .doc-header {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+
+      .callout, thead th, .flow-node {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+
+      .callout, table, .flow-node {
+        break-inside: avoid;
+      }
+
+      h2, h3 {
+        break-after: avoid;
+      }
+    }
+  </style>
+</head>
+<body>
+  <article class="document">
+    <header class="doc-header">
+      <h1>从分段多项式到截断幂基与 B 样条：完整数学推导笔记</h1>
+      <p class="subtitle">无人机轨迹规划底层数学脉络整理（公式排版修正版 v8）</p>
+    </header>
+
+    <nav class="toc-nav" aria-label="章节导航">
+      <a href="#sec-1">一、基础概念</a>
+      <a href="#sec-2">二、解方程视角</a>
+      <a href="#sec-3">三、截断幂基</a>
+      <a href="#sec-4">四、过渡到 B 样条基</a>
+      <a href="#sec-5">五、全流程逻辑总览</a>
+    </nav>
+
+    <main class="doc-body">
+      <p class="intro">
+        这份笔记按从底层到上层的逻辑顺序，完整整理了从分段三次多项式解方程出发，经由自由度与约束拆解、截断幂基构造，最终自然推导出 B 样条基函数与控制点的全过程。
+      </p>
+
+      <!-- Section 1 -->
+      <section id="sec-1">
+        <h2 class="section-title">
+          一、基础概念：分段多项式与
+          <span class="math-inline" data-latex="C^n"><math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mi>C</mi><mi>n</mi></msup></math></span>
+          连续性
+        </h2>
+
+        <h3 class="subsection-title">1. 为什么要多段拼接？</h3>
+        <p>
+          单段低次多项式表达能力极有限（例如单段二次抛物线的加速度恒为常数，连“先加速再减速”或“S 形绕障”都无法表示）。因此无人机轨迹规划通常采用<strong>分段多项式</strong>——在多个时间区间上分别定义多项式，并在时间分界点处拼接。
+        </p>
+
+        <h3 class="subsection-title">
+          2.
+          <span class="math-inline" data-latex="C^n"><math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mi>C</mi><mi>n</mi></msup></math></span>
+          连续性的严谨含义
+        </h3>
+        <p>
+          字母 <span class="math-inline" data-latex="C"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>C</mi></math></span> 代表 Continuous（连续），上标 <span class="math-inline" data-latex="n"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>n</mi></math></span> 表示从 0 阶（函数本身）一直求导到第 <span class="math-inline" data-latex="n"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>n</mi></math></span> 阶导数都处处存在且连续：
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 14%;">连续等级</th>
+                <th style="width: 31%;">物理含义（针对位置轨迹 <span class="math-inline" data-latex="p(t)"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>p</mi><mo>(</mo><mi>t</mi><mo>)</mo></math></span>）</th>
+                <th>分段衔接处的典型表现</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong><span class="math-inline" data-latex="C^0"><math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mi>C</mi><mn>0</mn></msup></math></span></strong></td>
+                <td>位置连续</td>
+                <td>曲线不断开，但允许出现尖角（速度突变，如 1 次折线）</td>
+              </tr>
+              <tr>
+                <td><strong><span class="math-inline" data-latex="C^1"><math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mi>C</mi><mn>1</mn></msup></math></span></strong></td>
+                <td>位置、速度连续</td>
+                <td>拐弯圆滑无尖角，但加速度允许阶跃跳变（如 2 次抛物线拼接）</td>
+              </tr>
+              <tr>
+                <td><strong><span class="math-inline" data-latex="C^2"><math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mi>C</mi><mn>2</mn></msup></math></span></strong></td>
+                <td>位置、速度、加速度连续</td>
+                <td>加速度是连续的分段折线，跳变推迟到三阶导 Jerk（如 3 次曲线拼接）</td>
+              </tr>
+              <tr>
+                <td><strong><span class="math-inline" data-latex="C^3"><math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mi>C</mi><mn>3</mn></msup></math></span></strong></td>
+                <td>位置、速度、加速度、Jerk 均连续</td>
+                <td>更高阶平滑（如 Minimum Snap 常用 5 次 / 7 次多项式）</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout">
+          <div class="callout-title">NOTE</div>
+          <p>
+            <span class="math-inline" data-latex="C^n"><math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mi>C</mi><mi>n</mi></msup></math></span> 连续是“至少满足 <span class="math-inline" data-latex="n"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>n</mi></math></span> 阶”的包含关系，并不要求第 <span class="math-inline" data-latex="n + 1"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>n</mi><mo>+</mo><mn>1</mn></math></span> 阶导数必须断开：
+          </p>
+          <div class="math-block" data-latex="C^\infty \subset \cdots \subset C^3 \subset C^2 \subset C^1 \subset C^0">
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <msup><mi>C</mi><mi>&#x221E;</mi></msup>
+              <mo>&#x2282;</mo><mo>&#x22EF;</mo><mo>&#x2282;</mo>
+              <msup><mi>C</mi><mn>3</mn></msup>
+              <mo>&#x2282;</mo>
+              <msup><mi>C</mi><mn>2</mn></msup>
+              <mo>&#x2282;</mo>
+              <msup><mi>C</mi><mn>1</mn></msup>
+              <mo>&#x2282;</mo>
+              <msup><mi>C</mi><mn>0</mn></msup>
+            </math>
+          </div>
+          <p>
+            例如 <span class="math-inline" data-latex="\sin(t)"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>sin</mi><mo>(</mo><mi>t</mi><mo>)</mo></math></span> 是 <span class="math-inline" data-latex="C^\infty"><math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mi>C</mi><mi>&#x221E;</mi></msup></math></span> 连续的，因此它同时满足 <span class="math-inline" data-latex="C^2, C^1, C^0"><math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mi>C</mi><mn>2</mn></msup><mo>,</mo><msup><mi>C</mi><mn>1</mn></msup><mo>,</mo><msup><mi>C</mi><mn>0</mn></msup></math></span> 连续。我们说“3 次样条保证 <span class="math-inline" data-latex="C^2"><math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mi>C</mi><mn>2</mn></msup></math></span> 连续”，是指在一般控制点配置下，至少能保证衔接处加速度不跳变。
+          </p>
+        </div>
+      </section>
+
+      <!-- Section 2 -->
+      <section id="sec-2">
+        <h2 class="section-title">二、解方程视角：参数个数、约束拆解与自由度账本</h2>
+        <p>
+          设定有效飞行时间区间为 <span class="math-inline" data-latex="[t_0, t_K]"><math xmlns="http://www.w3.org/1998/Math/MathML"><mo>[</mo><msub><mi>t</mi><mn>0</mn></msub><mo>,</mo><msub><mi>t</mi><mi>K</mi></msub><mo>]</mo></math></span>，共有 <span class="math-inline" data-latex="K + 1"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>+</mo><mn>1</mn></math></span> 个时间分界点 <span class="math-inline" data-latex="t_0 &lt; t_1 &lt; \dots &lt; t_K"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>t</mi><mn>0</mn></msub><mo>&lt;</mo><msub><mi>t</mi><mn>1</mn></msub><mo>&lt;</mo><mo>&#x2026;</mo><mo>&lt;</mo><msub><mi>t</mi><mi>K</mi></msub></math></span>，中间夹着 <span class="math-inline" data-latex="K"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi></math></span> 段三次多项式：
+        </p>
+        <div class="math-block" data-latex="P_k(t) = c_{k,0} + c_{k,1}t + c_{k,2}t^2 + c_{k,3}t^3, \quad t \in [t_{k-1}, t_k], \quad k = 1, \dots, K">
+          <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+            <msub><mi>P</mi><mi>k</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo>
+            <msub><mi>c</mi><mrow><mi>k</mi><mo>,</mo><mn>0</mn></mrow></msub><mo>+</mo>
+            <msub><mi>c</mi><mrow><mi>k</mi><mo>,</mo><mn>1</mn></mrow></msub><mi>t</mi><mo>+</mo>
+            <msub><mi>c</mi><mrow><mi>k</mi><mo>,</mo><mn>2</mn></mrow></msub><msup><mi>t</mi><mn>2</mn></msup><mo>+</mo>
+            <msub><mi>c</mi><mrow><mi>k</mi><mo>,</mo><mn>3</mn></mrow></msub><msup><mi>t</mi><mn>3</mn></msup><mo>,</mo>
+            <mspace width="1em"/>
+            <mi>t</mi><mo>&#x2208;</mo><mo>[</mo><msub><mi>t</mi><mrow><mi>k</mi><mo>&#x2212;</mo><mn>1</mn></mrow></msub><mo>,</mo><msub><mi>t</mi><mi>k</mi></msub><mo>]</mo><mo>,</mo>
+            <mspace width="1em"/>
+            <mi>k</mi><mo>=</mo><mn>1</mn><mo>,</mo><mo>&#x2026;</mo><mo>,</mo><mi>K</mi>
+          </math>
+        </div>
+
+        <ul>
+          <li><strong>原始总参数（总自由度）</strong>：每段 4 个系数 → 共 <span class="math-inline" data-latex="4K"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>4</mn><mi>K</mi></math></span> 个未知数。</li>
+          <li><strong>内部连接点个数</strong>：除起点 <span class="math-inline" data-latex="t_0"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>t</mi><mn>0</mn></msub></math></span> 和终点 <span class="math-inline" data-latex="t_K"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>t</mi><mi>K</mi></msub></math></span> 外，内部共有 <span class="math-inline" data-latex="K - 1"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>&#x2212;</mo><mn>1</mn></math></span> 个连接点 <span class="math-inline" data-latex="(t_1, \dots, t_{K-1})"><math xmlns="http://www.w3.org/1998/Math/MathML"><mo>(</mo><msub><mi>t</mi><mn>1</mn></msub><mo>,</mo><mo>&#x2026;</mo><mo>,</mo><msub><mi>t</mi><mrow><mi>K</mi><mo>&#x2212;</mo><mn>1</mn></mrow></msub><mo>)</mo></math></span>。</li>
+        </ul>
+
+        <p>下面对比“严格插值”与“避障优化”两种完全不同的约束体系。</p>
+
+        <h3 class="subsection-title">场景 A：经典三次样条插值（严格穿过所有给定离散点，自由度 = 0）</h3>
+        <p>
+          若强迫曲线必须严格穿过 <span class="math-inline" data-latex="K + 1"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>+</mo><mn>1</mn></math></span> 个给定点 <span class="math-inline" data-latex="p_0, p_1, \dots, p_K"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>p</mi><mn>0</mn></msub><mo>,</mo><msub><mi>p</mi><mn>1</mn></msub><mo>,</mo><mo>&#x2026;</mo><mo>,</mo><msub><mi>p</mi><mi>K</mi></msub></math></span>，并且处处 <span class="math-inline" data-latex="C^2"><math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mi>C</mi><mn>2</mn></msup></math></span> 连续，一共会列出 <span class="math-inline" data-latex="4K"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>4</mn><mi>K</mi></math></span> 个线性方程。
+        </p>
+        <p>
+          对于每个内部连接点 <span class="math-inline" data-latex="t_k"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>t</mi><mi>k</mi></msub></math></span>，记左侧曲线终点为 <span class="math-inline" data-latex="L"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>L</mi></math></span>，右侧曲线起点为 <span class="math-inline" data-latex="R"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>R</mi></math></span>。要求两段都经过 <span class="math-inline" data-latex="p_k"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>p</mi><mi>k</mi></msub></math></span> 包含 2 个独立方程：<span class="math-inline" data-latex="L = p_k"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>L</mi><mo>=</mo><msub><mi>p</mi><mi>k</mi></msub></math></span> 和 <span class="math-inline" data-latex="R = p_k"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>R</mi><mo>=</mo><msub><mi>p</mi><mi>k</mi></msub></math></span>。因此这 <span class="math-inline" data-latex="4K"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>4</mn><mi>K</mi></math></span> 个方程有两种完全等价的数法（注意切勿重复统计 <span class="math-inline" data-latex="L = R"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>L</mi><mo>=</mo><mi>R</mi></math></span>）：
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 40%;">约束类别</th>
+                <th style="width: 32%;">拆法一（按过点优先）</th>
+                <th style="width: 28%;">拆法二（按连续性优先）</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>内部连接处：位置相等（<span class="math-inline" data-latex="L = R"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>L</mi><mo>=</mo><mi>R</mi></math></span>）</td>
+                <td>已蕴含于下方过点方程</td>
+                <td><span class="math-inline" data-latex="K - 1"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>&#x2212;</mo><mn>1</mn></math></span></td>
+              </tr>
+              <tr>
+                <td>内部连接处：速度、加速度相等</td>
+                <td><span class="math-inline" data-latex="2(K - 1)"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>2</mn><mo>(</mo><mi>K</mi><mo>&#x2212;</mo><mn>1</mn><mo>)</mo></math></span></td>
+                <td><span class="math-inline" data-latex="2(K - 1)"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>2</mn><mo>(</mo><mi>K</mi><mo>&#x2212;</mo><mn>1</mn><mo>)</mo></math></span></td>
+              </tr>
+              <tr>
+                <td>内部连接处：钉死在给定坐标 <span class="math-inline" data-latex="p_k"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>p</mi><mi>k</mi></msub></math></span></td>
+                <td><span class="math-inline" data-latex="2(K - 1)"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>2</mn><mo>(</mo><mi>K</mi><mo>&#x2212;</mo><mn>1</mn><mo>)</mo></math></span>（<span class="math-inline" data-latex="L = p_k"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>L</mi><mo>=</mo><msub><mi>p</mi><mi>k</mi></msub></math></span> 且 <span class="math-inline" data-latex="R = p_k"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>R</mi><mo>=</mo><msub><mi>p</mi><mi>k</mi></msub></math></span>）</td>
+                <td><span class="math-inline" data-latex="K - 1"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>&#x2212;</mo><mn>1</mn></math></span>（只需 <span class="math-inline" data-latex="L = p_k"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>L</mi><mo>=</mo><msub><mi>p</mi><mi>k</mi></msub></math></span>）</td>
+              </tr>
+              <tr>
+                <td>首尾边界约束（起点 / 终点）</td>
+                <td>4</td>
+                <td>4</td>
+              </tr>
+              <tr class="total-row">
+                <td>方程总数</td>
+                <td><span class="math-inline" data-latex="4K"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>4</mn><mi>K</mi></math></span></td>
+                <td><span class="math-inline" data-latex="4K"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>4</mn><mi>K</mi></math></span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout important">
+          <div class="callout-title">IMPORTANT：首尾边界条件为什么是 4 个而不是 6 个？</div>
+          <ul>
+            <li>
+              <strong>经典三次样条插值（精确唯一解）</strong>：首尾给定位置（2 个）后，只能从“首尾速度”或“首尾加速度”中二选一（2 个），合计 4 个边界条件。此时方程数 = <span class="math-inline" data-latex="4K"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>4</mn><mi>K</mi></math></span> = 未知数，三对角线性方程组存在精确唯一解。
+            </li>
+            <li>
+              <strong>Fast-Planner 初始化（超定最小二乘）</strong>：无人机起点和终点往往同时指定位置、速度、加速度，共 6 个边界条件。此时总方程数为 <span class="math-inline" data-latex="4K + 2"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>4</mn><mi>K</mi><mo>+</mo><mn>2</mn></math></span> 个（在 B 样条里对应 <span class="math-inline" data-latex="K + 5"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>+</mo><mn>5</mn></math></span> 个方程解 <span class="math-inline" data-latex="K + 3"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>+</mo><mn>3</mn></math></span> 个控制点），比未知数多出 2 个，属于超定方程组，因此 Fast-Planner 第一步采用最小二乘（QR 分解）做近似拟合。
+            </li>
+          </ul>
+        </div>
+
+        <h3 class="subsection-title">
+          场景 B：轨迹避障优化（释放内部过点约束，暴露
+          <span class="math-inline" data-latex="K + 3"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>+</mo><mn>3</mn></math></span>
+          个自由度）
+        </h3>
+        <p>
+          在避障规划中，前端搜索（如 A*）给出的中间点往往贴着障碍物，只是参考草图——后端优化必须允许中间点自由挪动，不能钉死在前端离散点上。
+        </p>
+        <p>
+          因此我们删掉“必须经过中间点”的 <span class="math-inline" data-latex="K - 1"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>&#x2212;</mo><mn>1</mn></math></span> 个钉子，只保留唯一不可妥协的物理底线：每个内部连接处左右位置相等、速度相等、加速度相等，即 <span class="math-inline" data-latex="3(K - 1)"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>3</mn><mo>(</mo><mi>K</mi><mo>&#x2212;</mo><mn>1</mn><mo>)</mo></math></span> 个连续性约束。由此得出核心自由度账本：
+        </p>
+        <div class="math-block" data-latex="\mathrm{DoF} = 4K - 3(K - 1) = K + 3">
+          <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+            <mi mathvariant="normal">DoF</mi><mo>=</mo><mn>4</mn><mi>K</mi><mo>&#x2212;</mo><mn>3</mn><mo>(</mo><mi>K</mi><mo>&#x2212;</mo><mn>1</mn><mo>)</mo><mo>=</mo><mi>K</mi><mo>+</mo><mn>3</mn>
+          </math>
+        </div>
+
+        <ul>
+          <li>
+            <strong>关键的线性代数认知</strong>：这剩下的 <span class="math-inline" data-latex="K + 3"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>+</mo><mn>3</mn></math></span> 个自由度并不特指原来 <span class="math-inline" data-latex="4K"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>4</mn><mi>K</mi></math></span> 个系数中的某一个子集！从几何上看，原本 <span class="math-inline" data-latex="4K"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>4</mn><mi>K</mi></math></span> 个系数张成一个 <span class="math-inline" data-latex="4K"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>4</mn><mi>K</mi></math></span> 维大空间，而 <span class="math-inline" data-latex="3(K - 1)"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>3</mn><mo>(</mo><mi>K</mi><mo>&#x2212;</mo><mn>1</mn><mo>)</mo></math></span> 个齐次线性连续性方程在其中切出了一个 <span class="math-inline" data-latex="K + 3"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>+</mo><mn>3</mn></math></span> 维的函数子空间（所有满足 <span class="math-inline" data-latex="K"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi></math></span> 段、<span class="math-inline" data-latex="C^2"><math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mi>C</mi><mn>2</mn></msup></math></span> 连续的三次曲线构成的集合）。
+          </li>
+          <li>
+            <strong>工程验证</strong>：若在优化时把起终点的位置、速度、加速度全部锁死（6 个边界条件），剩下能真正用来自由避障与拉直轨迹的自由度为 <span class="math-inline" data-latex="(K + 3) - 6 = K - 3"><math xmlns="http://www.w3.org/1998/Math/MathML"><mo>(</mo><mi>K</mi><mo>+</mo><mn>3</mn><mo>)</mo><mo>&#x2212;</mo><mn>6</mn><mo>=</mo><mi>K</mi><mo>&#x2212;</mo><mn>3</mn></math></span>，恰好对应 Fast-Planner 锁死 B 样条首尾各 3 个控制点、仅优化中间 <span class="math-inline" data-latex="K - 3"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>&#x2212;</mo><mn>3</mn></math></span> 个控制点的做法。
+          </li>
+        </ul>
+      </section>
+
+      <!-- Section 3 -->
+      <section id="sec-3">
+        <h2 class="section-title">三、截断幂基（Truncated Power Basis）的完整推导</h2>
+        <p>
+          在非线性避障优化中，如果直接拿着 <span class="math-inline" data-latex="4K"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>4</mn><mi>K</mi></math></span> 个多项式系数并背着 <span class="math-inline" data-latex="3(K - 1)"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>3</mn><mo>(</mo><mi>K</mi><mo>&#x2212;</mo><mn>1</mn><mo>)</mo></math></span> 个硬等式约束做迭代，求解器每走一步都必须做约束投影，又慢又难收敛。
+        </p>
+
+        <div class="callout">
+          <div class="callout-title">NOTE：原因的直观画面（飘出平面 → 垂直拉回平面）</div>
+          <p>
+            类比三维空间中的一张斜平面（如 <span class="math-inline" data-latex="x + y + z = 0"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi><mo>+</mo><mi>y</mi><mo>+</mo><mi>z</mi><mo>=</mo><mn>0</mn></math></span>），这张平面代表所有满足等式约束的合法解：
+          </p>
+          <ol>
+            <li>
+              <strong>迈出一步（梯度下降）</strong>：优化器从平面上出发，沿目标函数下降最快的负梯度方向迈出一步 <span class="math-inline" data-latex="x_{\mathrm{new}} = x - \alpha \nabla J"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>x</mi><mi mathvariant="normal">new</mi></msub><mo>=</mo><mi>x</mi><mo>&#x2212;</mo><mi>&#x03B1;</mi><mo>&#x2207;</mo><mi>J</mi></math></span>；
+            </li>
+            <li>
+              <strong>飘出合法平面</strong>：负梯度方向通常并不躺在这张平面内，迈完这一步后会直接飘到半空中（对应到分段多项式里，就是改完 <span class="math-inline" data-latex="4K"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>4</mn><mi>K</mi></math></span> 个系数后，段与段之间断开了、不再 <span class="math-inline" data-latex="C^2"><math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mi>C</mi><mn>2</mn></msup></math></span> 连续）；
+            </li>
+            <li>
+              <strong>垂直拉回平面（约束投影）</strong>：为了恢复合法，必须从 <span class="math-inline" data-latex="x_{\mathrm{new}}"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>x</mi><mi mathvariant="normal">new</mi></msub></math></span> 向平面作垂线，找到平面上离它最近的落脚点强行按回平面（对线性约束 <span class="math-inline" data-latex="Ax = b"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>A</mi><mi>x</mi><mo>=</mo><mi>b</mi></math></span>，每一步都要额外求解投影 <span class="math-inline" data-latex="x_{\mathrm{proj}} = x_{\mathrm{new}} - A^T(AA^T)^{-1}(Ax_{\mathrm{new}} - b)"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>x</mi><mi mathvariant="normal">proj</mi></msub><mo>=</mo><msub><mi>x</mi><mi mathvariant="normal">new</mi></msub><mo>&#x2212;</mo><msup><mi>A</mi><mi>T</mi></msup><msup><mrow><mo>(</mo><mi>A</mi><msup><mi>A</mi><mi>T</mi></msup><mo>)</mo></mrow><mrow><mo>&#x2212;</mo><mn>1</mn></mrow></msup><mo>(</mo><mi>A</mi><msub><mi>x</mi><mi mathvariant="normal">new</mi></msub><mo>&#x2212;</mo><mi>b</mi><mo>)</mo></math></span>）。
+            </li>
+          </ol>
+          <p>迭代几十次就要反复“飘出去 → 解方程拉回来”，既拖慢计算，又容易在约束面附近来回抖动。</p>
+        </div>
+
+        <p>
+          <strong>破局思路</strong>：既然所有满足连续性的合法曲线构成一个 <span class="math-inline" data-latex="K + 3"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>+</mo><mn>3</mn></math></span> 维函数子空间，我们就通过显式构造的方式，先把 <span class="math-inline" data-latex="3(K - 1)"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>3</mn><mo>(</mo><mi>K</mi><mo>&#x2212;</mo><mn>1</mn><mo>)</mo></math></span> 个连续性约束代入并永久“吃掉”，由此生成出这个合法子空间的 <span class="math-inline" data-latex="K + 3"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>+</mo><mn>3</mn></math></span> 个基函数（基底）。由于每个基函数天生落在合法子空间内，它们的任意线性组合都会自动满足连续性，从而把 <span class="math-inline" data-latex="K + 3"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>+</mo><mn>3</mn></math></span> 个独立自由度完全无约束地暴露出来。
+        </p>
+
+        <h3 class="subsection-title">
+          1. 五步手推：2 段三次曲线如何
+          <span class="math-inline" data-latex="C^2"><math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mi>C</mi><mn>2</mn></msup></math></span>
+          拼接？
+        </h3>
+        <p>考虑最简单的 2 段三次曲线，在内部节点 <span class="math-inline" data-latex="t_1"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>t</mi><mn>1</mn></msub></math></span> 处拼接：</p>
+
+        <ul>
+          <li>
+            <strong>第 1 步</strong>：第 1 段（<span class="math-inline" data-latex="t &lt; t_1"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>t</mi><mo>&lt;</mo><msub><mi>t</mi><mn>1</mn></msub></math></span>）是一条普通三次多项式：
+            <div class="math-block" data-latex="P_1(t) = c_0 + c_1 t + c_2 t^2 + c_3 t^3">
+              <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+                <msub><mi>P</mi><mn>1</mn></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo>
+                <msub><mi>c</mi><mn>0</mn></msub><mo>+</mo>
+                <msub><mi>c</mi><mn>1</mn></msub><mi>t</mi><mo>+</mo>
+                <msub><mi>c</mi><mn>2</mn></msub><msup><mi>t</mi><mn>2</mn></msup><mo>+</mo>
+                <msub><mi>c</mi><mn>3</mn></msub><msup><mi>t</mi><mn>3</mn></msup>
+              </math>
+            </div>
+          </li>
+          <li>
+            <strong>第 2 步</strong>：第 2 段（<span class="math-inline" data-latex="t \ge t_1"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>t</mi><mo>&#x2265;</mo><msub><mi>t</mi><mn>1</mn></msub></math></span>）写成第 1 段加上一个修正项 <span class="math-inline" data-latex="\Delta P(t)"><math xmlns="http://www.w3.org/1998/Math/MathML"><mo>&#x0394;</mo><mi>P</mi><mo>(</mo><mi>t</mi><mo>)</mo></math></span>：
+            <div class="math-block" data-latex="P_2(t) = P_1(t) + \Delta P(t)">
+              <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+                <msub><mi>P</mi><mn>2</mn></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo>
+                <msub><mi>P</mi><mn>1</mn></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>+</mo>
+                <mo>&#x0394;</mo><mi>P</mi><mo>(</mo><mi>t</mi><mo>)</mo>
+              </math>
+            </div>
+          </li>
+          <li>
+            <strong>第 3 步</strong>：因为两段都是三次多项式，修正项 <span class="math-inline" data-latex="\Delta P(t)"><math xmlns="http://www.w3.org/1998/Math/MathML"><mo>&#x0394;</mo><mi>P</mi><mo>(</mo><mi>t</mi><mo>)</mo></math></span> 也是三次多项式，将其在 <span class="math-inline" data-latex="t_1"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>t</mi><mn>1</mn></msub></math></span> 处按 <span class="math-inline" data-latex="(t - t_1)"><math xmlns="http://www.w3.org/1998/Math/MathML"><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mn>1</mn></msub><mo>)</mo></math></span> 展开：
+            <div class="math-block" data-latex="\Delta P(t) = d_0 + d_1(t - t_1) + d_2(t - t_1)^2 + d_3(t - t_1)^3">
+              <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+                <mo>&#x0394;</mo><mi>P</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo>
+                <msub><mi>d</mi><mn>0</mn></msub><mo>+</mo>
+                <msub><mi>d</mi><mn>1</mn></msub><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mn>1</mn></msub><mo>)</mo><mo>+</mo>
+                <msub><mi>d</mi><mn>2</mn></msub><msup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mn>1</mn></msub><mo>)</mo></mrow><mn>2</mn></msup><mo>+</mo>
+                <msub><mi>d</mi><mn>3</mn></msub><msup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mn>1</mn></msub><mo>)</mo></mrow><mn>3</mn></msup>
+              </math>
+            </div>
+          </li>
+          <li>
+            <strong>第 4 步</strong>：显式代入 <span class="math-inline" data-latex="C^2"><math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mi>C</mi><mn>2</mn></msup></math></span> 连续条件（在 <span class="math-inline" data-latex="t = t_1"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>t</mi><mo>=</mo><msub><mi>t</mi><mn>1</mn></msub></math></span> 处位置、速度、加速度左右相等）：
+            <ul>
+              <li>位置相等 → <span class="math-inline" data-latex="\Delta P(t_1) = 0 \Rightarrow d_0 = 0"><math xmlns="http://www.w3.org/1998/Math/MathML"><mo>&#x0394;</mo><mi>P</mi><mo>(</mo><msub><mi>t</mi><mn>1</mn></msub><mo>)</mo><mo>=</mo><mn>0</mn><mo>&#x21D2;</mo><msub><mi>d</mi><mn>0</mn></msub><mo>=</mo><mn>0</mn></math></span></li>
+              <li>速度相等 → <span class="math-inline" data-latex="\Delta P'(t_1) = 0 \Rightarrow d_1 = 0"><math xmlns="http://www.w3.org/1998/Math/MathML"><mo>&#x0394;</mo><mi>P</mi><mo>&#x2032;</mo><mo>(</mo><msub><mi>t</mi><mn>1</mn></msub><mo>)</mo><mo>=</mo><mn>0</mn><mo>&#x21D2;</mo><msub><mi>d</mi><mn>1</mn></msub><mo>=</mo><mn>0</mn></math></span></li>
+              <li>加速度相等 → <span class="math-inline" data-latex="\Delta P''(t_1) = 0 \Rightarrow d_2 = 0"><math xmlns="http://www.w3.org/1998/Math/MathML"><mo>&#x0394;</mo><mi>P</mi><mo>&#x2033;</mo><mo>(</mo><msub><mi>t</mi><mn>1</mn></msub><mo>)</mo><mo>=</mo><mn>0</mn><mo>&#x21D2;</mo><msub><mi>d</mi><mn>2</mn></msub><mo>=</mo><mn>0</mn></math></span></li>
+            </ul>
+          </li>
+          <li>
+            <strong>第 5 步</strong>：前 3 项全部清零，唯一允许保留的项只有 <span class="math-inline" data-latex="d_3(t - t_1)^3"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>d</mi><mn>3</mn></msub><msup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mn>1</mn></msub><mo>)</mo></mrow><mn>3</mn></msup></math></span>！它在 <span class="math-inline" data-latex="t &lt; t_1"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>t</mi><mo>&lt;</mo><msub><mi>t</mi><mn>1</mn></msub></math></span> 时不生效（为 0），在 <span class="math-inline" data-latex="t \ge t_1"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>t</mi><mo>&#x2265;</mo><msub><mi>t</mi><mn>1</mn></msub></math></span> 时启动生效。
+          </li>
+        </ul>
+
+        <p>为此定义三次截断幂函数：</p>
+        <div class="math-block" data-latex="(t - t_k)_+^3 = \begin{cases} 0, &amp; t &lt; t_k \\ (t - t_k)^3, &amp; t \ge t_k \end{cases}">
+          <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+            <msubsup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mi>k</mi></msub><mo>)</mo></mrow><mo>+</mo><mn>3</mn></msubsup>
+            <mo>=</mo>
+            <mrow>
+              <mo>{</mo>
+              <mtable columnalign="left left">
+                <mtr><mtd><mn>0</mn><mo>,</mo></mtd><mtd><mi>t</mi><mo>&lt;</mo><msub><mi>t</mi><mi>k</mi></msub></mtd></mtr>
+                <mtr><mtd><msup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mi>k</mi></msub><mo>)</mo></mrow><mn>3</mn></msup><mo>,</mo></mtd><mtd><mi>t</mi><mo>&#x2265;</mo><msub><mi>t</mi><mi>k</mi></msub></mtd></mtr>
+              </mtable>
+            </mrow>
+          </math>
+        </div>
+
+        <p>两段曲线即可无约束合并为一行：</p>
+        <div class="math-block" data-latex="p(t) = c_0 + c_1 t + c_2 t^2 + c_3 t^3 + d_3(t - t_1)_+^3">
+          <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+            <mi>p</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo>
+            <msub><mi>c</mi><mn>0</mn></msub><mo>+</mo>
+            <msub><mi>c</mi><mn>1</mn></msub><mi>t</mi><mo>+</mo>
+            <msub><mi>c</mi><mn>2</mn></msub><msup><mi>t</mi><mn>2</mn></msup><mo>+</mo>
+            <msub><mi>c</mi><mn>3</mn></msub><msup><mi>t</mi><mn>3</mn></msup><mo>+</mo>
+            <msub><mi>d</mi><mn>3</mn></msub><msubsup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mn>1</mn></msub><mo>)</mo></mrow><mo>+</mo><mn>3</mn></msubsup>
+          </math>
+        </div>
+
+        <h3 class="subsection-title">
+          2. 推广到 <span class="math-inline" data-latex="K"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi></math></span> 段：标准截断幂基的完整形式
+        </h3>
+        <p>
+          每多经过一个内部节点 <span class="math-inline" data-latex="t_k"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>t</mi><mi>k</mi></msub></math></span>，按完全相同的推导，就只被允许新叠加一项 <span class="math-inline" data-latex="w_k(t - t_k)_+^3"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>w</mi><mi>k</mi></msub><msubsup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mi>k</mi></msub><mo>)</mo></mrow><mo>+</mo><mn>3</mn></msubsup></math></span>。因此 <span class="math-inline" data-latex="K"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi></math></span> 段 <span class="math-inline" data-latex="C^2"><math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mi>C</mi><mn>2</mn></msup></math></span> 三次曲线的标准截断幂基为：
+        </p>
+        <div class="math-block" data-latex="B_{\mathrm{std}} = \{\, 1,\; t,\; t^2,\; t^3,\; (t - t_1)_+^3,\; (t - t_2)_+^3,\; \dots,\; (t - t_{K-1})_+^3 \,\}">
+          <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+            <msub><mi>B</mi><mi mathvariant="normal">std</mi></msub><mo>=</mo>
+            <mo>{</mo>
+            <mn>1</mn><mo>,</mo><mi>t</mi><mo>,</mo><msup><mi>t</mi><mn>2</mn></msup><mo>,</mo><msup><mi>t</mi><mn>3</mn></msup><mo>,</mo>
+            <msubsup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mn>1</mn></msub><mo>)</mo></mrow><mo>+</mo><mn>3</mn></msubsup><mo>,</mo>
+            <msubsup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mn>2</mn></msub><mo>)</mo></mrow><mo>+</mo><mn>3</mn></msubsup><mo>,</mo>
+            <mo>&#x2026;</mo><mo>,</mo>
+            <msubsup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mrow><mi>K</mi><mo>&#x2212;</mo><mn>1</mn></mrow></msub><mo>)</mo></mrow><mo>+</mo><mn>3</mn></msubsup>
+            <mo>}</mo>
+          </math>
+        </div>
+        <p class="formula-caption">
+          前 4 项为第 1 段自带，后 <span class="math-inline" data-latex="K - 1"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>&#x2212;</mo><mn>1</mn></math></span> 项为内部节点截断项
+        </p>
+
+        <p>完整轨迹表达式（共 <span class="math-inline" data-latex="4 + (K - 1) = K + 3"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>4</mn><mo>+</mo><mo>(</mo><mi>K</mi><mo>&#x2212;</mo><mn>1</mn><mo>)</mo><mo>=</mo><mi>K</mi><mo>+</mo><mn>3</mn></math></span> 个无约束自由参数）：</p>
+        <div class="math-block" data-latex="p(t) = c_0 + c_1 t + c_2 t^2 + c_3 t^3 + \sum_{k=1}^{K-1} w_k (t - t_k)_+^3, \quad t \in [t_0, t_K]">
+          <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+            <mi>p</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo>
+            <msub><mi>c</mi><mn>0</mn></msub><mo>+</mo>
+            <msub><mi>c</mi><mn>1</mn></msub><mi>t</mi><mo>+</mo>
+            <msub><mi>c</mi><mn>2</mn></msub><msup><mi>t</mi><mn>2</mn></msup><mo>+</mo>
+            <msub><mi>c</mi><mn>3</mn></msub><msup><mi>t</mi><mn>3</mn></msup><mo>+</mo>
+            <munderover><mo>&#x2211;</mo><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><mrow><mi>K</mi><mo>&#x2212;</mo><mn>1</mn></mrow></munderover>
+            <msub><mi>w</mi><mi>k</mi></msub>
+            <msubsup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mi>k</mi></msub><mo>)</mo></mrow><mo>+</mo><mn>3</mn></msubsup><mo>,</mo>
+            <mspace width="1em"/>
+            <mi>t</mi><mo>&#x2208;</mo><mo>[</mo><msub><mi>t</mi><mn>0</mn></msub><mo>,</mo><msub><mi>t</mi><mi>K</mi></msub><mo>]</mo>
+          </math>
+        </div>
+
+        <p>
+          由于显式要求各阶导数相等并砍掉了 <span class="math-inline" data-latex="d_0, d_1, d_2"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>d</mi><mn>0</mn></msub><mo>,</mo><msub><mi>d</mi><mn>1</mn></msub><mo>,</mo><msub><mi>d</mi><mn>2</mn></msub></math></span>，因此无论怎么随意修改这 <span class="math-inline" data-latex="K + 3"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>+</mo><mn>3</mn></math></span> 个系数，整条曲线在所有内部节点处永远自动保持 <span class="math-inline" data-latex="C^2"><math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mi>C</mi><mn>2</mn></msup></math></span> 连续。
+        </p>
+
+        <h3 class="subsection-title">
+          3. 系数 <span class="math-inline" data-latex="w_k"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>w</mi><mi>k</mi></msub></math></span> 的物理意义：Jerk 跳变量
+        </h3>
+        <p>
+          对单项 <span class="math-inline" data-latex="f(t) = w_k(t - t_k)_+^3"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>f</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo><msub><mi>w</mi><mi>k</mi></msub><msubsup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mi>k</mi></msub><mo>)</mo></mrow><mo>+</mo><mn>3</mn></msubsup></math></span> 连续求 3 次导：
+        </p>
+
+        <ul>
+          <li><strong>位置（0 阶）</strong>：<span class="math-inline" data-latex="t &lt; t_k"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>t</mi><mo>&lt;</mo><msub><mi>t</mi><mi>k</mi></msub></math></span> 为 0；<span class="math-inline" data-latex="t \ge t_k"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>t</mi><mo>&#x2265;</mo><msub><mi>t</mi><mi>k</mi></msub></math></span> 为 <span class="math-inline" data-latex="w_k(t - t_k)^3"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>w</mi><mi>k</mi></msub><msup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mi>k</mi></msub><mo>)</mo></mrow><mn>3</mn></msup></math></span>（在 <span class="math-inline" data-latex="t_k"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>t</mi><mi>k</mi></msub></math></span> 处连续，值为 0）</li>
+          <li><strong>速度（1 阶）</strong>：<span class="math-inline" data-latex="t &lt; t_k"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>t</mi><mo>&lt;</mo><msub><mi>t</mi><mi>k</mi></msub></math></span> 为 0；<span class="math-inline" data-latex="t \ge t_k"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>t</mi><mo>&#x2265;</mo><msub><mi>t</mi><mi>k</mi></msub></math></span> 为 <span class="math-inline" data-latex="3w_k(t - t_k)^2"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>3</mn><msub><mi>w</mi><mi>k</mi></msub><msup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mi>k</mi></msub><mo>)</mo></mrow><mn>2</mn></msup></math></span>（在 <span class="math-inline" data-latex="t_k"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>t</mi><mi>k</mi></msub></math></span> 处连续，值为 0）</li>
+          <li><strong>加速度（2 阶）</strong>：<span class="math-inline" data-latex="t &lt; t_k"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>t</mi><mo>&lt;</mo><msub><mi>t</mi><mi>k</mi></msub></math></span> 为 0；<span class="math-inline" data-latex="t \ge t_k"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>t</mi><mo>&#x2265;</mo><msub><mi>t</mi><mi>k</mi></msub></math></span> 为 <span class="math-inline" data-latex="6w_k(t - t_k)"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>6</mn><msub><mi>w</mi><mi>k</mi></msub><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mi>k</mi></msub><mo>)</mo></math></span>（在 <span class="math-inline" data-latex="t_k"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>t</mi><mi>k</mi></msub></math></span> 处连续，值为 0）</li>
+          <li>
+            <strong>加加速度 Jerk（3 阶）</strong>：
+            <div class="math-block" data-latex="f'''(t) = \begin{cases} 0, &amp; t &lt; t_k \\ 6w_k, &amp; t \ge t_k \end{cases}">
+              <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+                <mi>f</mi><mo>&#x2034;</mo><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo>
+                <mrow>
+                  <mo>{</mo>
+                  <mtable columnalign="left left">
+                    <mtr><mtd><mn>0</mn><mo>,</mo></mtd><mtd><mi>t</mi><mo>&lt;</mo><msub><mi>t</mi><mi>k</mi></msub></mtd></mtr>
+                    <mtr><mtd><mn>6</mn><msub><mi>w</mi><mi>k</mi></msub><mo>,</mo></mtd><mtd><mi>t</mi><mo>&#x2265;</mo><msub><mi>t</mi><mi>k</mi></msub></mtd></mtr>
+                  </mtable>
+                </mrow>
+              </math>
+            </div>
+          </li>
+        </ul>
+
+        <p>
+          因此 <span class="math-inline" data-latex="w_k"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>w</mi><mi>k</mi></msub></math></span> 的物理意义就是 <strong>1/6 ×（在 <span class="math-inline" data-latex="t_k"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>t</mi><mi>k</mi></msub></math></span> 时刻三阶导 Jerk 的跳变量）</strong>。
+        </p>
+
+        <h3 class="subsection-title">4. 截断幂基的工程缺陷（为何不能直接用于优化）</h3>
+        <p>
+          虽然截断幂基已经吃掉了 <span class="math-inline" data-latex="3(K - 1)"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>3</mn><mo>(</mo><mi>K</mi><mo>&#x2212;</mo><mn>1</mn><mo>)</mo></math></span> 个约束，但在实际工程中存在两个致命硬伤：
+        </p>
+        <ol>
+          <li>
+            <strong>右侧永不归零——优化与数值计算的灾难</strong>：
+            <ul>
+              <li>
+                <strong>无局部性（强耦合）</strong>：例如一条 10 秒轨迹，在 <span class="math-inline" data-latex="t_2 = 2"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>t</mi><mn>2</mn></msub><mo>=</mo><mn>2</mn></math></span> 处把 <span class="math-inline" data-latex="w_2"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>w</mi><mn>2</mn></msub></math></span> 仅调大 0.1，到了第 10 秒时偏移量会暴涨至 <span class="math-inline" data-latex="0.1 \times (10 - 2)^3 = 51.2"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>0.1</mn><mo>&#x00D7;</mo><msup><mrow><mo>(</mo><mn>10</mn><mo>&#x2212;</mo><mn>2</mn><mo>)</mo></mrow><mn>3</mn></msup><mo>=</mo><mn>51.2</mn></math></span> 米！改前面一点，后面整条轨迹全被甩飞。
+              </li>
+              <li>
+                <strong>矩阵病态</strong>：时间越往后 <span class="math-inline" data-latex="(t - t_k)^3"><math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mi>k</mi></msub><mo>)</mo></mrow><mn>3</mn></msup></math></span> 数值越大，计算机必须靠极大正负数相减来凑出几米的位置，条件数爆炸、浮点误差极易引发震荡。
+              </li>
+            </ul>
+          </li>
+          <li>
+            <strong>系数缺乏空间几何直觉</strong>：<span class="math-inline" data-latex="w_k"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>w</mi><mi>k</mi></msub></math></span> 只是 Jerk 跳变量，与空间位置无关，没有凸包性，无法直接通过约束系数实现避障和速度 / 加速度限幅。
+          </li>
+        </ol>
+      </section>
+
+      <!-- Section 4 -->
+      <section id="sec-4">
+        <h2 class="section-title">四、从截断幂基自然过渡到 B 样条基</h2>
+        <p>
+          既然截断幂基的根源问题是“右侧不归零”，我们的核心想法就是：<strong>利用旧零件（截断幂函数）做线性组合，让它们在最右边互相抵消归零，从而造出一套“只在局部小区间非零”的新基底！</strong>
+        </p>
+
+        <h3 class="subsection-title">1. 热身：1 次折线的抵消（3 个节点 → 局部三角形）</h3>
+        <p>
+          对于 1 次截断函数 <span class="math-inline" data-latex="(t - k)_+"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><mi>k</mi><mo>)</mo></mrow><mo>+</mo></msub></math></span>（斜率 +1 的射线），只需在相邻 3 个节点 <span class="math-inline" data-latex="0, 1, 2"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>0</mn><mo>,</mo><mn>1</mn><mo>,</mo><mn>2</mn></math></span> 上依次调整斜率（0 → +1 → −1 → 0）：
+        </p>
+        <div class="math-block" data-latex="N_0(t) = (t - 0)_+ - 2(t - 1)_+ + (t - 2)_+">
+          <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+            <msub><mi>N</mi><mn>0</mn></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo>
+            <msub><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><mn>0</mn><mo>)</mo></mrow><mo>+</mo></msub><mo>&#x2212;</mo>
+            <mn>2</mn><msub><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><mn>1</mn><mo>)</mo></mrow><mo>+</mo></msub><mo>+</mo>
+            <msub><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><mn>2</mn><mo>)</mo></mrow><mo>+</mo></msub>
+          </math>
+        </div>
+        <p>
+          即可得到一个只在 <span class="math-inline" data-latex="[0, 2]"><math xmlns="http://www.w3.org/1998/Math/MathML"><mo>[</mo><mn>0</mn><mo>,</mo><mn>2</mn><mo>]</mo></math></span> 非零、<span class="math-inline" data-latex="t \ge 2"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>t</mi><mo>&#x2265;</mo><mn>2</mn></math></span> 恒等于 0 的标准三角形。
+        </p>
+
+        <h3 class="subsection-title">2. 3 次局部小山包的详细代数推导（5 个节点 → 系数 1, −4, 6, −4, 1）</h3>
+        <p>
+          以最简单的整数节点 <span class="math-inline" data-latex="0, 1, 2, 3, 4"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>0</mn><mo>,</mo><mn>1</mn><mo>,</mo><mn>2</mn><mo>,</mo><mn>3</mn><mo>,</mo><mn>4</mn></math></span> 为例，设新零件为：
+        </p>
+        <div class="math-block" data-latex="M_0(t) = a_0(t - 0)_+^3 + a_1(t - 1)_+^3 + a_2(t - 2)_+^3 + a_3(t - 3)_+^3 + a_4(t - 4)_+^3">
+          <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+            <msub><mi>M</mi><mn>0</mn></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo>
+            <msub><mi>a</mi><mn>0</mn></msub><msubsup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><mn>0</mn><mo>)</mo></mrow><mo>+</mo><mn>3</mn></msubsup><mo>+</mo>
+            <msub><mi>a</mi><mn>1</mn></msub><msubsup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><mn>1</mn><mo>)</mo></mrow><mo>+</mo><mn>3</mn></msubsup><mo>+</mo>
+            <msub><mi>a</mi><mn>2</mn></msub><msubsup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><mn>2</mn><mo>)</mo></mrow><mo>+</mo><mn>3</mn></msubsup><mo>+</mo>
+            <msub><mi>a</mi><mn>3</mn></msub><msubsup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><mn>3</mn><mo>)</mo></mrow><mo>+</mo><mn>3</mn></msubsup><mo>+</mo>
+            <msub><mi>a</mi><mn>4</mn></msub><msubsup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><mn>4</mn><mo>)</mo></mrow><mo>+</mo><mn>3</mn></msubsup>
+          </math>
+        </div>
+
+        <div class="callout">
+          <div class="callout-title">NOTE</div>
+          <p>
+            <strong>为什么构造单个小山包时不能包含全局多项式 <span class="math-inline" data-latex="1, t, t^2, t^3"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>1</mn><mo>,</mo><mi>t</mi><mo>,</mo><msup><mi>t</mi><mn>2</mn></msup><mo>,</mo><msup><mi>t</mi><mn>3</mn></msup></math></span>？</strong>因为当 <span class="math-inline" data-latex="t &lt; 0"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>t</mi><mo>&lt;</mo><mn>0</mn></math></span> 时，所有截断项 <span class="math-inline" data-latex="(t - k)_+^3"><math xmlns="http://www.w3.org/1998/Math/MathML"><msubsup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><mi>k</mi><mo>)</mo></mrow><mo>+</mo><mn>3</mn></msubsup></math></span> 均为 0。若强行加上 <span class="math-inline" data-latex="c_0 + c_1 t + c_2 t^2 + c_3 t^3"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>c</mi><mn>0</mn></msub><mo>+</mo><msub><mi>c</mi><mn>1</mn></msub><mi>t</mi><mo>+</mo><msub><mi>c</mi><mn>2</mn></msub><msup><mi>t</mi><mn>2</mn></msup><mo>+</mo><msub><mi>c</mi><mn>3</mn></msub><msup><mi>t</mi><mn>3</mn></msup></math></span>，为了满足左侧 <span class="math-inline" data-latex="t &lt; 0"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>t</mi><mo>&lt;</mo><mn>0</mn></math></span> 时恒等于 0，必然被迫令 <span class="math-inline" data-latex="c_0 = c_1 = c_2 = c_3 = 0"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>c</mi><mn>0</mn></msub><mo>=</mo><msub><mi>c</mi><mn>1</mn></msub><mo>=</mo><msub><mi>c</mi><mn>2</mn></msub><mo>=</mo><msub><mi>c</mi><mn>3</mn></msub><mo>=</mo><mn>0</mn></math></span>。
+          </p>
+        </div>
+
+        <p>
+          现在检查右侧 <span class="math-inline" data-latex="t \ge 4"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>t</mi><mo>&#x2265;</mo><mn>4</mn></math></span>：5 项全部启动，按 <span class="math-inline" data-latex="(t - k)^3 = t^3 - 3kt^2 + 3k^2 t - k^3"><math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><mi>k</mi><mo>)</mo></mrow><mn>3</mn></msup><mo>=</mo><msup><mi>t</mi><mn>3</mn></msup><mo>&#x2212;</mo><mn>3</mn><mi>k</mi><msup><mi>t</mi><mn>2</mn></msup><mo>+</mo><mn>3</mn><msup><mi>k</mi><mn>2</mn></msup><mi>t</mi><mo>&#x2212;</mo><msup><mi>k</mi><mn>3</mn></msup></math></span> 展开并合并同类项：
+        </p>
+        <div class="math-block" data-latex="M_0(t) = \left(\sum_{k=0}^{4} a_k\right) t^3 - 3\left(\sum_{k=0}^{4} k a_k\right) t^2 + 3\left(\sum_{k=0}^{4} k^2 a_k\right) t - \left(\sum_{k=0}^{4} k^3 a_k\right)">
+          <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+            <msub><mi>M</mi><mn>0</mn></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo>
+            <mrow><mo>(</mo><munderover><mo>&#x2211;</mo><mrow><mi>k</mi><mo>=</mo><mn>0</mn></mrow><mn>4</mn></munderover><msub><mi>a</mi><mi>k</mi></msub><mo>)</mo></mrow><msup><mi>t</mi><mn>3</mn></msup><mo>&#x2212;</mo>
+            <mn>3</mn><mrow><mo>(</mo><munderover><mo>&#x2211;</mo><mrow><mi>k</mi><mo>=</mo><mn>0</mn></mrow><mn>4</mn></munderover><mi>k</mi><msub><mi>a</mi><mi>k</mi></msub><mo>)</mo></mrow><msup><mi>t</mi><mn>2</mn></msup><mo>+</mo>
+            <mn>3</mn><mrow><mo>(</mo><munderover><mo>&#x2211;</mo><mrow><mi>k</mi><mo>=</mo><mn>0</mn></mrow><mn>4</mn></munderover><msup><mi>k</mi><mn>2</mn></msup><msub><mi>a</mi><mi>k</mi></msub><mo>)</mo></mrow><mi>t</mi><mo>&#x2212;</mo>
+            <mrow><mo>(</mo><munderover><mo>&#x2211;</mo><mrow><mi>k</mi><mo>=</mo><mn>0</mn></mrow><mn>4</mn></munderover><msup><mi>k</mi><mn>3</mn></msup><msub><mi>a</mi><mi>k</mi></msub><mo>)</mo></mrow>
+          </math>
+        </div>
+
+        <p>
+          要让 <span class="math-inline" data-latex="M_0(t)"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>M</mi><mn>0</mn></msub><mo>(</mo><mi>t</mi><mo>)</mo></math></span> 对所有 <span class="math-inline" data-latex="t \ge 4"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>t</mi><mo>&#x2265;</mo><mn>4</mn></math></span> 恒等于 0，4 个幂次系数必须同时归零（物理上等价于 Jerk、加速度、速度、位置同时回到 0）：
+        </p>
+        <div class="math-block" data-latex="\begin{cases} a_0 + a_1 + a_2 + a_3 + a_4 = 0 &amp; (1) \\ a_1 + 2a_2 + 3a_3 + 4a_4 = 0 &amp; (2) \\ a_1 + 4a_2 + 9a_3 + 16a_4 = 0 &amp; (3) \\ a_1 + 8a_2 + 27a_3 + 64a_4 = 0 &amp; (4) \end{cases}">
+          <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+            <mrow>
+              <mo>{</mo>
+              <mtable columnalign="left left">
+                <mtr><mtd><msub><mi>a</mi><mn>0</mn></msub><mo>+</mo><msub><mi>a</mi><mn>1</mn></msub><mo>+</mo><msub><mi>a</mi><mn>2</mn></msub><mo>+</mo><msub><mi>a</mi><mn>3</mn></msub><mo>+</mo><msub><mi>a</mi><mn>4</mn></msub><mo>=</mo><mn>0</mn></mtd><mtd><mo>(</mo><mn>1</mn><mo>)</mo></mtd></mtr>
+                <mtr><mtd><msub><mi>a</mi><mn>1</mn></msub><mo>+</mo><mn>2</mn><msub><mi>a</mi><mn>2</mn></msub><mo>+</mo><mn>3</mn><msub><mi>a</mi><mn>3</mn></msub><mo>+</mo><mn>4</mn><msub><mi>a</mi><mn>4</mn></msub><mo>=</mo><mn>0</mn></mtd><mtd><mo>(</mo><mn>2</mn><mo>)</mo></mtd></mtr>
+                <mtr><mtd><msub><mi>a</mi><mn>1</mn></msub><mo>+</mo><mn>4</mn><msub><mi>a</mi><mn>2</mn></msub><mo>+</mo><mn>9</mn><msub><mi>a</mi><mn>3</mn></msub><mo>+</mo><mn>16</mn><msub><mi>a</mi><mn>4</mn></msub><mo>=</mo><mn>0</mn></mtd><mtd><mo>(</mo><mn>3</mn><mo>)</mo></mtd></mtr>
+                <mtr><mtd><msub><mi>a</mi><mn>1</mn></msub><mo>+</mo><mn>8</mn><msub><mi>a</mi><mn>2</mn></msub><mo>+</mo><mn>27</mn><msub><mi>a</mi><mn>3</mn></msub><mo>+</mo><mn>64</mn><msub><mi>a</mi><mn>4</mn></msub><mo>=</mo><mn>0</mn></mtd><mtd><mo>(</mo><mn>4</mn><mo>)</mo></mtd></mtr>
+              </mtable>
+            </mrow>
+          </math>
+        </div>
+
+        <ul>
+          <li>
+            <strong>为什么至少需要 5 个节点？</strong>这里有 4 个齐次线性方程。若只用 4 个节点（4 个未知数），只能解出全 0 的平凡解；至少放入第 5 个未知数 <span class="math-inline" data-latex="a_4"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>a</mi><mn>4</mn></msub></math></span>，才存在非零解。
+          </li>
+          <li>
+            <strong>逐行消元求解</strong>：
+            <ol>
+              <li><span class="math-inline" data-latex="(3) - (2)"><math xmlns="http://www.w3.org/1998/Math/MathML"><mo>(</mo><mn>3</mn><mo>)</mo><mo>&#x2212;</mo><mo>(</mo><mn>2</mn><mo>)</mo></math></span> 得：<span class="math-inline" data-latex="a_2 + 3a_3 + 6a_4 = 0 \quad (5)"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>a</mi><mn>2</mn></msub><mo>+</mo><mn>3</mn><msub><mi>a</mi><mn>3</mn></msub><mo>+</mo><mn>6</mn><msub><mi>a</mi><mn>4</mn></msub><mo>=</mo><mn>0</mn><mspace width="0.6em"/><mo>(</mo><mn>5</mn><mo>)</mo></math></span></li>
+              <li><span class="math-inline" data-latex="(4) - (3)"><math xmlns="http://www.w3.org/1998/Math/MathML"><mo>(</mo><mn>4</mn><mo>)</mo><mo>&#x2212;</mo><mo>(</mo><mn>3</mn><mo>)</mo></math></span> 得：<span class="math-inline" data-latex="2a_2 + 9a_3 + 24a_4 = 0 \quad (6)"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>2</mn><msub><mi>a</mi><mn>2</mn></msub><mo>+</mo><mn>9</mn><msub><mi>a</mi><mn>3</mn></msub><mo>+</mo><mn>24</mn><msub><mi>a</mi><mn>4</mn></msub><mo>=</mo><mn>0</mn><mspace width="0.6em"/><mo>(</mo><mn>6</mn><mo>)</mo></math></span></li>
+              <li><span class="math-inline" data-latex="(6) - 2 \times (5)"><math xmlns="http://www.w3.org/1998/Math/MathML"><mo>(</mo><mn>6</mn><mo>)</mo><mo>&#x2212;</mo><mn>2</mn><mo>&#x00D7;</mo><mo>(</mo><mn>5</mn><mo>)</mo></math></span> 得：<span class="math-inline" data-latex="3a_3 + 12a_4 = 0 \Rightarrow a_3 = -4a_4"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>3</mn><msub><mi>a</mi><mn>3</mn></msub><mo>+</mo><mn>12</mn><msub><mi>a</mi><mn>4</mn></msub><mo>=</mo><mn>0</mn><mo>&#x21D2;</mo><msub><mi>a</mi><mn>3</mn></msub><mo>=</mo><mo>&#x2212;</mo><mn>4</mn><msub><mi>a</mi><mn>4</mn></msub></math></span></li>
+              <li>依次回代得：<span class="math-inline" data-latex="a_2 = 6a_4,\; a_1 = -4a_4,\; a_0 = a_4"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>a</mi><mn>2</mn></msub><mo>=</mo><mn>6</mn><msub><mi>a</mi><mn>4</mn></msub><mo>,</mo><mspace width="0.4em"/><msub><mi>a</mi><mn>1</mn></msub><mo>=</mo><mo>&#x2212;</mo><mn>4</mn><msub><mi>a</mi><mn>4</mn></msub><mo>,</mo><mspace width="0.4em"/><msub><mi>a</mi><mn>0</mn></msub><mo>=</mo><msub><mi>a</mi><mn>4</mn></msub></math></span>。</li>
+            </ol>
+          </li>
+        </ul>
+
+        <p>令 <span class="math-inline" data-latex="a_4 = 1"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>a</mi><mn>4</mn></msub><mo>=</mo><mn>1</mn></math></span>，得到局部小山包：</p>
+        <div class="math-block" data-latex="M_0(t) = t_+^3 - 4(t - 1)_+^3 + 6(t - 2)_+^3 - 4(t - 3)_+^3 + (t - 4)_+^3">
+          <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+            <msub><mi>M</mi><mn>0</mn></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo>
+            <msubsup><mi>t</mi><mo>+</mo><mn>3</mn></msubsup><mo>&#x2212;</mo>
+            <mn>4</mn><msubsup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><mn>1</mn><mo>)</mo></mrow><mo>+</mo><mn>3</mn></msubsup><mo>+</mo>
+            <mn>6</mn><msubsup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><mn>2</mn><mo>)</mo></mrow><mo>+</mo><mn>3</mn></msubsup><mo>&#x2212;</mo>
+            <mn>4</mn><msubsup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><mn>3</mn><mo>)</mo></mrow><mo>+</mo><mn>3</mn></msubsup><mo>+</mo>
+            <msubsup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><mn>4</mn><mo>)</mo></mrow><mo>+</mo><mn>3</mn></msubsup>
+          </math>
+        </div>
+
+        <p>
+          在各整数节点处的取值呈对称钟形：0 → 1 → 4 → 1 → 0，且 <span class="math-inline" data-latex="t &lt; 0"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>t</mi><mo>&lt;</mo><mn>0</mn></math></span> 与 <span class="math-inline" data-latex="t \ge 4"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>t</mi><mo>&#x2265;</mo><mn>4</mn></math></span> 恒为 0，天生处处 <span class="math-inline" data-latex="C^2"><math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mi>C</mi><mn>2</mn></msup></math></span> 连续。
+        </p>
+
+        <h3 class="subsection-title">3. 全截断形式、辅助节点与定义域裁剪</h3>
+        <p>
+          如何在有效区间 <span class="math-inline" data-latex="[t_0, t_K]"><math xmlns="http://www.w3.org/1998/Math/MathML"><mo>[</mo><msub><mi>t</mi><mn>0</mn></msub><mo>,</mo><msub><mi>t</mi><mi>K</mi></msub><mo>]</mo></math></span> 上把 <span class="math-inline" data-latex="1, t, t^2, t^3"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>1</mn><mo>,</mo><mi>t</mi><mo>,</mo><msup><mi>t</mi><mn>2</mn></msup><mo>,</mo><msup><mi>t</mi><mn>3</mn></msup></math></span> 也无缝换成小山包？关键在于<strong>定义域严格限制在 <span class="math-inline" data-latex="[t_0, t_K]"><math xmlns="http://www.w3.org/1998/Math/MathML"><mo>[</mo><msub><mi>t</mi><mn>0</mn></msub><mo>,</mo><msub><mi>t</mi><mi>K</mi></msub><mo>]</mo></math></span> 内</strong>。
+        </p>
+        <p>
+          在起点 <span class="math-inline" data-latex="t_0"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>t</mi><mn>0</mn></msub></math></span> 左侧借用 3 个辅助节点 <span class="math-inline" data-latex="t_{-3} &lt; t_{-2} &lt; t_{-1} &lt; t_0"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>t</mi><mrow><mo>&#x2212;</mo><mn>3</mn></mrow></msub><mo>&lt;</mo><msub><mi>t</mi><mrow><mo>&#x2212;</mo><mn>2</mn></mrow></msub><mo>&lt;</mo><msub><mi>t</mi><mrow><mo>&#x2212;</mo><mn>1</mn></mrow></msub><mo>&lt;</mo><msub><mi>t</mi><mn>0</mn></msub></math></span>。当时间进入正式区间 <span class="math-inline" data-latex="t \in [t_0, t_K]"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>t</mi><mo>&#x2208;</mo><mo>[</mo><msub><mi>t</mi><mn>0</mn></msub><mo>,</mo><msub><mi>t</mi><mi>K</mi></msub><mo>]</mo></math></span> 时，以下 4 个提前启动的截断项全程处于打开状态：
+        </p>
+        <div class="math-block" data-latex="(t - t_{-3})_+^3 = (t - t_{-3})^3, \quad (t - t_{-2})_+^3 = (t - t_{-2})^3, \quad (t - t_{-1})_+^3 = (t - t_{-1})^3, \quad (t - t_0)_+^3 = (t - t_0)^3">
+          <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+            <msubsup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mrow><mo>&#x2212;</mo><mn>3</mn></mrow></msub><mo>)</mo></mrow><mo>+</mo><mn>3</mn></msubsup><mo>=</mo><msup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mrow><mo>&#x2212;</mo><mn>3</mn></mrow></msub><mo>)</mo></mrow><mn>3</mn></msup><mo>,</mo><mspace width="0.8em"/>
+            <msubsup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mrow><mo>&#x2212;</mo><mn>2</mn></mrow></msub><mo>)</mo></mrow><mo>+</mo><mn>3</mn></msubsup><mo>=</mo><msup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mrow><mo>&#x2212;</mo><mn>2</mn></mrow></msub><mo>)</mo></mrow><mn>3</mn></msup><mo>,</mo><mspace width="0.8em"/>
+            <msubsup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mrow><mo>&#x2212;</mo><mn>1</mn></mrow></msub><mo>)</mo></mrow><mo>+</mo><mn>3</mn></msubsup><mo>=</mo><msup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mrow><mo>&#x2212;</mo><mn>1</mn></mrow></msub><mo>)</mo></mrow><mn>3</mn></msup><mo>,</mo><mspace width="0.8em"/>
+            <msubsup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mn>0</mn></msub><mo>)</mo></mrow><mo>+</mo><mn>3</mn></msubsup><mo>=</mo><msup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mn>0</mn></msub><mo>)</mo></mrow><mn>3</mn></msup>
+          </math>
+        </div>
+        <p>
+          它们是 4 个线性无关的三次多项式，在 <span class="math-inline" data-latex="[t_0, t_K]"><math xmlns="http://www.w3.org/1998/Math/MathML"><mo>[</mo><msub><mi>t</mi><mn>0</mn></msub><mo>,</mo><msub><mi>t</mi><mi>K</mi></msub><mo>]</mo></math></span> 上张成的空间 100% 等价于 <span class="math-inline" data-latex="\{1, t, t^2, t^3\}"><math xmlns="http://www.w3.org/1998/Math/MathML"><mo>{</mo><mn>1</mn><mo>,</mo><mi>t</mi><mo>,</mo><msup><mi>t</mi><mn>2</mn></msup><mo>,</mo><msup><mi>t</mi><mn>3</mn></msup><mo>}</mo></math></span>！于是标准截断幂基可等价改写为全截断形式：
+        </p>
+        <div class="math-block" data-latex="p(t) = \sum_{k=-3}^{K-1} \tilde{w}_k (t - t_k)_+^3, \quad t \in [t_0, t_K]">
+          <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+            <mi>p</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo>
+            <munderover><mo>&#x2211;</mo><mrow><mi>k</mi><mo>=</mo><mo>&#x2212;</mo><mn>3</mn></mrow><mrow><mi>K</mi><mo>&#x2212;</mo><mn>1</mn></mrow></munderover>
+            <msub><mover><mi>w</mi><mo>~</mo></mover><mi>k</mi></msub>
+            <msubsup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mi>k</mi></msub><mo>)</mo></mrow><mo>+</mo><mn>3</mn></msubsup><mo>,</mo>
+            <mspace width="1em"/>
+            <mi>t</mi><mo>&#x2208;</mo><mo>[</mo><msub><mi>t</mi><mn>0</mn></msub><mo>,</mo><msub><mi>t</mi><mi>K</mi></msub><mo>]</mo>
+          </math>
+        </div>
+
+        <div class="callout tip">
+          <div class="callout-title">TIP</div>
+          <p>
+            关于“为何忽略了更左侧的全局多项式”与有效定义域的本质：在 <span class="math-inline" data-latex="t &lt; t_0"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>t</mi><mo>&lt;</mo><msub><mi>t</mi><mn>0</mn></msub></math></span> 的辅助区间里，这套全截断基中处于激活状态的截断项不足 4 项，撑不满 4 维三次多项式空间（因此无法表示任意曲线）；但只要把定义域裁剪在有效区间 <span class="math-inline" data-latex="[t_0, t_K]"><math xmlns="http://www.w3.org/1998/Math/MathML"><mo>[</mo><msub><mi>t</mi><mn>0</mn></msub><mo>,</mo><msub><mi>t</mi><mi>K</mi></msub><mo>]</mo></math></span> 内，提前打开的这 4 项就已完全占满全局三次多项式的 4 个维度。
+          </p>
+        </div>
+
+        <p>
+          <strong>从全截断形式自然过渡到局部小山包</strong>：在上面的全截断形式中，因为每个截断幂函数在右侧永不归零，当轨迹走到最后一段 <span class="math-inline" data-latex="[t_{K-1}, t_K]"><math xmlns="http://www.w3.org/1998/Math/MathML"><mo>[</mo><msub><mi>t</mi><mrow><mi>K</mi><mo>&#x2212;</mo><mn>1</mn></mrow></msub><mo>,</mo><msub><mi>t</mi><mi>K</mi></msub><mo>]</mo></math></span> 时，前面所有的 <span class="math-inline" data-latex="K + 3"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>+</mo><mn>3</mn></math></span> 项全都处于激活状态，彼此线性相关、强耦合在一起。然而对于单段三次多项式区间 <span class="math-inline" data-latex="[t_{K-1}, t_K]"><math xmlns="http://www.w3.org/1998/Math/MathML"><mo>[</mo><msub><mi>t</mi><mrow><mi>K</mi><mo>&#x2212;</mo><mn>1</mn></mrow></msub><mo>,</mo><msub><mi>t</mi><mi>K</mi></msub><mo>]</mo></math></span> 而言，它本质上只需要 4 个线性无关的基函数即可完整表示——如果能把更早的项全部抵消归零，让每一段上都恰好只剩下 4 个线性无关的局部基，就是最理想的状态。
+        </p>
+
+        <p>
+          这正好对应我们前面构造出的<strong>局部小山包 <span class="math-inline" data-latex="M_i(t)"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>M</mi><mi>i</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo></math></span></strong>：由于每个小山包只跨越 4 个区间（5 个节点），更早起步的小山包在进入 <span class="math-inline" data-latex="[t_{K-1}, t_K]"><math xmlns="http://www.w3.org/1998/Math/MathML"><mo>[</mo><msub><mi>t</mi><mrow><mi>K</mi><mo>&#x2212;</mo><mn>1</mn></mrow></msub><mo>,</mo><msub><mi>t</mi><mi>K</mi></msub><mo>]</mo></math></span> 之前就已经归零，因此该段上恰好只剩 <span class="math-inline" data-latex="M_{K-4}, M_{K-3}, M_{K-2}, M_{K-1}"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>M</mi><mrow><mi>K</mi><mo>&#x2212;</mo><mn>4</mn></mrow></msub><mo>,</mo><msub><mi>M</mi><mrow><mi>K</mi><mo>&#x2212;</mo><mn>3</mn></mrow></msub><mo>,</mo><msub><mi>M</mi><mrow><mi>K</mi><mo>&#x2212;</mo><mn>2</mn></mrow></msub><mo>,</mo><msub><mi>M</mi><mrow><mi>K</mi><mo>&#x2212;</mo><mn>1</mn></mrow></msub></math></span> 这 4 个小山包处于激活状态。
+        </p>
+
+        <div class="callout proof">
+          <div class="callout-title">为什么这 4 个小山包在当前段上天然线性无关？</div>
+          <p>
+            以 <span class="math-inline" data-latex="K = 4"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>=</mo><mn>4</mn></math></span> 且取均匀整数节点 <span class="math-inline" data-latex="t_k = k"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>t</mi><mi>k</mi></msub><mo>=</mo><mi>k</mi></math></span> 为例，最后一段 <span class="math-inline" data-latex="[t_3, t_4] = [3, 4]"><math xmlns="http://www.w3.org/1998/Math/MathML"><mo>[</mo><msub><mi>t</mi><mn>3</mn></msub><mo>,</mo><msub><mi>t</mi><mn>4</mn></msub><mo>]</mo><mo>=</mo><mo>[</mo><mn>3</mn><mo>,</mo><mn>4</mn><mo>]</mo></math></span> 上覆盖的 4 个小山包是 <span class="math-inline" data-latex="M_0, M_1, M_2, M_3"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>M</mi><mn>0</mn></msub><mo>,</mo><msub><mi>M</mi><mn>1</mn></msub><mo>,</mo><msub><mi>M</mi><mn>2</mn></msub><mo>,</mo><msub><mi>M</mi><mn>3</mn></msub></math></span>。在 <span class="math-inline" data-latex="t \in [3, 4]"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>t</mi><mo>&#x2208;</mo><mo>[</mo><mn>3</mn><mo>,</mo><mn>4</mn><mo>]</mo></math></span> 上，节点 ≥ 4 的截断项全为 0，只有节点 ≤ 3 的项被激活，将其写成矩阵形式：
+          </p>
+          <div class="math-block" data-latex="\begin{pmatrix} M_0(t) \\ M_1(t) \\ M_2(t) \\ M_3(t) \end{pmatrix} = \begin{pmatrix} 1 &amp; -4 &amp; 6 &amp; -4 \\ 0 &amp; 1 &amp; -4 &amp; 6 \\ 0 &amp; 0 &amp; 1 &amp; -4 \\ 0 &amp; 0 &amp; 0 &amp; 1 \end{pmatrix} \begin{pmatrix} (t - 0)^3 \\ (t - 1)^3 \\ (t - 2)^3 \\ (t - 3)^3 \end{pmatrix}">
+            <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+              <mrow>
+                <mo>(</mo>
+                <mtable>
+                  <mtr><mtd><msub><mi>M</mi><mn>0</mn></msub><mo>(</mo><mi>t</mi><mo>)</mo></mtd></mtr>
+                  <mtr><mtd><msub><mi>M</mi><mn>1</mn></msub><mo>(</mo><mi>t</mi><mo>)</mo></mtd></mtr>
+                  <mtr><mtd><msub><mi>M</mi><mn>2</mn></msub><mo>(</mo><mi>t</mi><mo>)</mo></mtd></mtr>
+                  <mtr><mtd><msub><mi>M</mi><mn>3</mn></msub><mo>(</mo><mi>t</mi><mo>)</mo></mtd></mtr>
+                </mtable>
+                <mo>)</mo>
+              </mrow>
+              <mo>=</mo>
+              <mrow>
+                <mo>(</mo>
+                <mtable>
+                  <mtr><mtd><mn>1</mn></mtd><mtd><mo>&#x2212;</mo><mn>4</mn></mtd><mtd><mn>6</mn></mtd><mtd><mo>&#x2212;</mo><mn>4</mn></mtd></mtr>
+                  <mtr><mtd><mn>0</mn></mtd><mtd><mn>1</mn></mtd><mtd><mo>&#x2212;</mo><mn>4</mn></mtd><mtd><mn>6</mn></mtd></mtr>
+                  <mtr><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd><mtd><mn>1</mn></mtd><mtd><mo>&#x2212;</mo><mn>4</mn></mtd></mtr>
+                  <mtr><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd><mtd><mn>1</mn></mtd></mtr>
+                </mtable>
+                <mo>)</mo>
+              </mrow>
+              <mrow>
+                <mo>(</mo>
+                <mtable>
+                  <mtr><mtd><msup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><mn>0</mn><mo>)</mo></mrow><mn>3</mn></msup></mtd></mtr>
+                  <mtr><mtd><msup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><mn>1</mn><mo>)</mo></mrow><mn>3</mn></msup></mtd></mtr>
+                  <mtr><mtd><msup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><mn>2</mn><mo>)</mo></mrow><mn>3</mn></msup></mtd></mtr>
+                  <mtr><mtd><msup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><mn>3</mn><mo>)</mo></mrow><mn>3</mn></msup></mtd></mtr>
+                </mtable>
+                <mo>)</mo>
+              </mrow>
+            </math>
+          </div>
+          <p>
+            右端 4 个平移三次项 <span class="math-inline" data-latex="(t - 0)^3, (t - 1)^3, (t - 2)^3, (t - 3)^3"><math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><mn>0</mn><mo>)</mo></mrow><mn>3</mn></msup><mo>,</mo><msup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><mn>1</mn><mo>)</mo></mrow><mn>3</mn></msup><mo>,</mo><msup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><mn>2</mn><mo>)</mo></mrow><mn>3</mn></msup><mo>,</mo><msup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><mn>3</mn><mo>)</mo></mrow><mn>3</mn></msup></math></span>（节点互异，对应范德蒙德矩阵满秩）线性无关；中间变换矩阵是对角线全为 1 的上三角矩阵（行列式 = <span class="math-inline" data-latex="1 \neq 0"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>1</mn><mo>&#x2260;</mo><mn>0</mn></math></span>，可逆）。线性无关的基乘上可逆矩阵，得到的 <span class="math-inline" data-latex="M_0, M_1, M_2, M_3"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>M</mi><mn>0</mn></msub><mo>,</mo><msub><mi>M</mi><mn>1</mn></msub><mo>,</mo><msub><mi>M</mi><mn>2</mn></msub><mo>,</mo><msub><mi>M</mi><mn>3</mn></msub></math></span> 必然严格线性无关，足以完整张成该段的三次多项式空间。该结论对有效区间 <span class="math-inline" data-latex="[t_0, t_K]"><math xmlns="http://www.w3.org/1998/Math/MathML"><mo>[</mo><msub><mi>t</mi><mn>0</mn></msub><mo>,</mo><msub><mi>t</mi><mi>K</mi></msub><mo>]</mo></math></span> 内的任意一段均成立。
+          </p>
+        </div>
+
+        <p>
+          <strong>右端为何也要补上 3 个辅助节点？</strong>为了把上面最后 3 个小山包真正构造出来，每个小山包都必须凑齐连续的 5 个节点才能完成右侧抵消，而有效节点只到 <span class="math-inline" data-latex="t_K"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>t</mi><mi>K</mi></msub></math></span> 为止，往右数时节点都不够用：
+        </p>
+
+        <ul>
+          <li>
+            <span class="math-inline" data-latex="M_{K-3}(t)"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>M</mi><mrow><mi>K</mi><mo>&#x2212;</mo><mn>3</mn></mrow></msub><mo>(</mo><mi>t</mi><mo>)</mo></math></span> 需要 <span class="math-inline" data-latex="t_{K-3},\; t_{K-2},\; t_{K-1},\; t_K,\; \mathbf{t_{K+1}}"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>t</mi><mrow><mi>K</mi><mo>&#x2212;</mo><mn>3</mn></mrow></msub><mo>,</mo><msub><mi>t</mi><mrow><mi>K</mi><mo>&#x2212;</mo><mn>2</mn></mrow></msub><mo>,</mo><msub><mi>t</mi><mrow><mi>K</mi><mo>&#x2212;</mo><mn>1</mn></mrow></msub><mo>,</mo><msub><mi>t</mi><mi>K</mi></msub><mo>,</mo><msub><mi mathvariant="bold">t</mi><mrow><mi mathvariant="bold">K</mi><mo>+</mo><mn mathvariant="bold">1</mn></mrow></msub></math></span>（缺 1 个）；
+          </li>
+          <li>
+            <span class="math-inline" data-latex="M_{K-2}(t)"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>M</mi><mrow><mi>K</mi><mo>&#x2212;</mo><mn>2</mn></mrow></msub><mo>(</mo><mi>t</mi><mo>)</mo></math></span> 需要 <span class="math-inline" data-latex="t_{K-2},\; t_{K-1},\; t_K,\; \mathbf{t_{K+1}},\; \mathbf{t_{K+2}}"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>t</mi><mrow><mi>K</mi><mo>&#x2212;</mo><mn>2</mn></mrow></msub><mo>,</mo><msub><mi>t</mi><mrow><mi>K</mi><mo>&#x2212;</mo><mn>1</mn></mrow></msub><mo>,</mo><msub><mi>t</mi><mi>K</mi></msub><mo>,</mo><msub><mi mathvariant="bold">t</mi><mrow><mi mathvariant="bold">K</mi><mo>+</mo><mn mathvariant="bold">1</mn></mrow></msub><mo>,</mo><msub><mi mathvariant="bold">t</mi><mrow><mi mathvariant="bold">K</mi><mo>+</mo><mn mathvariant="bold">2</mn></mrow></msub></math></span>（缺 2 个）；
+          </li>
+          <li>
+            <span class="math-inline" data-latex="M_{K-1}(t)"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>M</mi><mrow><mi>K</mi><mo>&#x2212;</mo><mn>1</mn></mrow></msub><mo>(</mo><mi>t</mi><mo>)</mo></math></span> 需要 <span class="math-inline" data-latex="t_{K-1},\; t_K,\; \mathbf{t_{K+1}},\; \mathbf{t_{K+2}},\; \mathbf{t_{K+3}}"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>t</mi><mrow><mi>K</mi><mo>&#x2212;</mo><mn>1</mn></mrow></msub><mo>,</mo><msub><mi>t</mi><mi>K</mi></msub><mo>,</mo><msub><mi mathvariant="bold">t</mi><mrow><mi mathvariant="bold">K</mi><mo>+</mo><mn mathvariant="bold">1</mn></mrow></msub><mo>,</mo><msub><mi mathvariant="bold">t</mi><mrow><mi mathvariant="bold">K</mi><mo>+</mo><mn mathvariant="bold">2</mn></mrow></msub><mo>,</mo><msub><mi mathvariant="bold">t</mi><mrow><mi mathvariant="bold">K</mi><mo>+</mo><mn mathvariant="bold">3</mn></mrow></msub></math></span>（缺 3 个）。
+          </li>
+        </ul>
+
+        <p>
+          因此在右端补上 3 个辅助节点 <span class="math-inline" data-latex="t_{K+1}, t_{K+2}, t_{K+3}"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>t</mi><mrow><mi>K</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>,</mo><msub><mi>t</mi><mrow><mi>K</mi><mo>+</mo><mn>2</mn></mrow></msub><mo>,</mo><msub><mi>t</mi><mrow><mi>K</mi><mo>+</mo><mn>3</mn></mrow></msub></math></span>（它们在 <span class="math-inline" data-latex="[t_0, t_K]"><math xmlns="http://www.w3.org/1998/Math/MathML"><mo>[</mo><msub><mi>t</mi><mn>0</mn></msub><mo>,</mo><msub><mi>t</mi><mi>K</mi></msub><mo>]</mo></math></span> 上对应截断项恒为 0，完全不改变有效轨迹，仅用于在 <span class="math-inline" data-latex="t &gt; t_K"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>t</mi><mo>&gt;</mo><msub><mi>t</mi><mi>K</mi></msub></math></span> 处把尾巴依次压回 0），就可以按起点 <span class="math-inline" data-latex="i = -3, -2, \dots, K - 1"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>i</mi><mo>=</mo><mo>&#x2212;</mo><mn>3</mn><mo>,</mo><mo>&#x2212;</mo><mn>2</mn><mo>,</mo><mo>&#x2026;</mo><mo>,</mo><mi>K</mi><mo>&#x2212;</mo><mn>1</mn></math></span> 依次捏出全部 <span class="math-inline" data-latex="K + 3"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>+</mo><mn>3</mn></math></span> 个局部小山包。
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 34%;">维度对照（3 次，<span class="math-inline" data-latex="p = 3"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>p</mi><mo>=</mo><mn>3</mn></math></span>）</th>
+                <th style="width: 18%;">数量公式</th>
+                <th>说明</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>有效曲线段数</td>
+                <td><span class="math-inline" data-latex="K"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi></math></span></td>
+                <td>实际飞行的轨迹段数</td>
+              </tr>
+              <tr>
+                <td>有效时间分界点</td>
+                <td><span class="math-inline" data-latex="K + 1"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>+</mo><mn>1</mn></math></span></td>
+                <td><span class="math-inline" data-latex="t_0, t_1, \dots, t_K"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>t</mi><mn>0</mn></msub><mo>,</mo><msub><mi>t</mi><mn>1</mn></msub><mo>,</mo><mo>&#x2026;</mo><mo>,</mo><msub><mi>t</mi><mi>K</mi></msub></math></span>（分段多项式视角下的全部节点）</td>
+              </tr>
+              <tr>
+                <td>内部连续性约束</td>
+                <td><span class="math-inline" data-latex="3(K - 1)"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>3</mn><mo>(</mo><mi>K</mi><mo>&#x2212;</mo><mn>1</mn><mo>)</mo></math></span></td>
+                <td>位置、速度、加速度相等底线</td>
+              </tr>
+              <tr>
+                <td>剩余自由度 = 控制点数量</td>
+                <td><span class="math-inline" data-latex="K + 3"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>+</mo><mn>3</mn></math></span></td>
+                <td><span class="math-inline" data-latex="4K - 3(K - 1) = K + 3"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>4</mn><mi>K</mi><mo>&#x2212;</mo><mn>3</mn><mo>(</mo><mi>K</mi><mo>&#x2212;</mo><mn>1</mn><mo>)</mo><mo>=</mo><mi>K</mi><mo>+</mo><mn>3</mn></math></span>（记作 <span class="math-inline" data-latex="N + 1"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>N</mi><mo>+</mo><mn>1</mn></math></span>，即 <span class="math-inline" data-latex="N = K + 2"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>N</mi><mo>=</mo><mi>K</mi><mo>+</mo><mn>2</mn></math></span>）</td>
+              </tr>
+              <tr>
+                <td>头尾辅助节点</td>
+                <td><span class="math-inline" data-latex="3 + 3 = 6"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>3</mn><mo>+</mo><mn>3</mn><mo>=</mo><mn>6</mn></math></span></td>
+                <td>仅用于 B 样条统一构造边界基函数</td>
+              </tr>
+              <tr>
+                <td>B 样条完整节点数</td>
+                <td><span class="math-inline" data-latex="K + 7"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>+</mo><mn>7</mn></math></span></td>
+                <td>总下标 <span class="math-inline" data-latex="M = N + p + 1 = K + 6"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>M</mi><mo>=</mo><mi>N</mi><mo>+</mo><mi>p</mi><mo>+</mo><mn>1</mn><mo>=</mo><mi>K</mi><mo>+</mo><mn>6</mn></math></span>（共 <span class="math-inline" data-latex="M + 1 = K + 7"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>M</mi><mo>+</mo><mn>1</mn><mo>=</mo><mi>K</mi><mo>+</mo><mn>7</mn></math></span> 个节点）</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="subsection-title">4. 归一化与“控制点”的诞生</h3>
+        <p>
+          在有效区间 <span class="math-inline" data-latex="[t_0, t_K]"><math xmlns="http://www.w3.org/1998/Math/MathML"><mo>[</mo><msub><mi>t</mi><mn>0</mn></msub><mo>,</mo><msub><mi>t</mi><mi>K</mi></msub><mo>]</mo></math></span> 内的任意时刻 <span class="math-inline" data-latex="t"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>t</mi></math></span>，恰好有 4 个小山包重叠覆盖，且它们的数值总和恒等于 6（例如节点处 <span class="math-inline" data-latex="1 + 4 + 1 = 6"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>1</mn><mo>+</mo><mn>4</mn><mo>+</mo><mn>1</mn><mo>=</mo><mn>6</mn></math></span>）。将每个小山包除以 6 归一化，即得最终的 3 次 B 样条基函数：
+        </p>
+        <div class="math-block" data-latex="B_i(t) = \frac{1}{6} M_i(t)">
+          <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+            <msub><mi>B</mi><mi>i</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo>
+            <mfrac><mn>1</mn><mn>6</mn></mfrac><msub><mi>M</mi><mi>i</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo>
+          </math>
+        </div>
+
+        <p>
+          此时新基底满足两条核心性质：<strong>非负性</strong> <span class="math-inline" data-latex="B_i(t) \ge 0"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>B</mi><mi>i</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>&#x2265;</mo><mn>0</mn></math></span> 与<strong>单位分解性</strong> <span class="math-inline" data-latex="\sum_i B_i(t) \equiv 1"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mo>&#x2211;</mo><mi>i</mi></msub><msub><mi>B</mi><mi>i</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>&#x2261;</mo><mn>1</mn></math></span>。将位移曲线改写到这套新基底下：
+        </p>
+        <div class="math-block" data-latex="p(t) = \sum_{i=0}^{N} Q_i B_i(t), \quad t \in [t_p, t_{M-p}]">
+          <math xmlns="http://www.w3.org/1998/Math/MathML" display="block">
+            <mi>p</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo>
+            <munderover><mo>&#x2211;</mo><mrow><mi>i</mi><mo>=</mo><mn>0</mn></mrow><mi>N</mi></munderover>
+            <msub><mi>Q</mi><mi>i</mi></msub><msub><mi>B</mi><mi>i</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>,</mo>
+            <mspace width="1em"/>
+            <mi>t</mi><mo>&#x2208;</mo><mo>[</mo><msub><mi>t</mi><mi>p</mi></msub><mo>,</mo><msub><mi>t</mi><mrow><mi>M</mi><mo>&#x2212;</mo><mi>p</mi></mrow></msub><mo>]</mo>
+          </math>
+        </div>
+
+        <p>
+          由于任意时刻的位移 <span class="math-inline" data-latex="p(t)"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>p</mi><mo>(</mo><mi>t</mi><mo>)</mo></math></span> 都是相邻 4 个新系数 <span class="math-inline" data-latex="Q_i"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>Q</mi><mi>i</mi></msub></math></span> 的加权平均（凸组合），因此展开系数 <span class="math-inline" data-latex="Q_i"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>Q</mi><mi>i</mi></msub></math></span> 自动获得了空间坐标量纲与直观几何意义，由此正式被称为<strong>控制点（Control Points）</strong>，并天然附赠了凸包性与局部修改能力。
+        </p>
+      </section>
+
+      <!-- Section 5 -->
+      <section id="sec-5">
+        <h2 class="section-title">五、全流程逻辑总览</h2>
+
+        <div class="flowchart">
+          <div class="flow-node">
+            <strong><span class="math-inline" data-latex="K"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi></math></span> 段三次多项式</strong>（<span class="math-inline" data-latex="4K"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>4</mn><mi>K</mi></math></span> 个参数，<span class="math-inline" data-latex="K + 1"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>+</mo><mn>1</mn></math></span> 个有效分界点）
+          </div>
+
+          <div class="flow-arrow">
+            ↓ 保留 <span class="math-inline" data-latex="3(K - 1)"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>3</mn><mo>(</mo><mi>K</mi><mo>&#x2212;</mo><mn>1</mn><mo>)</mo></math></span> 个 <span class="math-inline" data-latex="C^2"><math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mi>C</mi><mn>2</mn></msup></math></span> 连续性底线
+          </div>
+
+          <div class="flow-node">
+            <strong><span class="math-inline" data-latex="K + 3"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>+</mo><mn>3</mn></math></span> 维函数空间</strong>（<span class="math-inline" data-latex="K + 3"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>+</mo><mn>3</mn></math></span> 个独立自由度）
+          </div>
+
+          <div class="flow-arrow">
+            ↓ 显式代入导数相等条件
+          </div>
+
+          <div class="flow-node">
+            <div>
+              <strong>标准截断幂基</strong>：<span class="math-inline" data-latex="1, t, t^2, t^3 + (K - 1)"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>1</mn><mo>,</mo><mi>t</mi><mo>,</mo><msup><mi>t</mi><mn>2</mn></msup><mo>,</mo><msup><mi>t</mi><mn>3</mn></msup><mo>+</mo><mo>(</mo><mi>K</mi><mo>&#x2212;</mo><mn>1</mn><mo>)</mo></math></span> 个 <span class="math-inline" data-latex="(t - t_k)_+^3"><math xmlns="http://www.w3.org/1998/Math/MathML"><msubsup><mrow><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mi>k</mi></msub><mo>)</mo></mrow><mo>+</mo><mn>3</mn></msubsup></math></span>
+            </div>
+            <div class="flow-sub">缺陷：右侧不归零、系数仅为 Jerk 跳变量</div>
+          </div>
+
+          <div class="flow-arrow">
+            <div>↓ 左侧借 3 个节点改写为全截断形式（裁剪在 <span class="math-inline" data-latex="[t_0, t_K]"><math xmlns="http://www.w3.org/1998/Math/MathML"><mo>[</mo><msub><mi>t</mi><mn>0</mn></msub><mo>,</mo><msub><mi>t</mi><mi>K</mi></msub><mo>]</mo></math></span>）</div>
+            <div>↓ 相邻 5 节点线性抵消（<span class="math-inline" data-latex="1, -4, 6, -4, 1"><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>1</mn><mo>,</mo><mo>&#x2212;</mo><mn>4</mn><mo>,</mo><mn>6</mn><mo>,</mo><mo>&#x2212;</mo><mn>4</mn><mo>,</mo><mn>1</mn></math></span>），右侧借 3 节点补齐</div>
+          </div>
+
+          <div class="flow-node">
+            <strong><span class="math-inline" data-latex="K + 3"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>K</mi><mo>+</mo><mn>3</mn></math></span> 个局部 <span class="math-inline" data-latex="C^2"><math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mi>C</mi><mn>2</mn></msup></math></span> 小山包 <span class="math-inline" data-latex="M_i(t)"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>M</mi><mi>i</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo></math></span></strong>（仅占 4 格）
+          </div>
+
+          <div class="flow-arrow">
+            ↓ 除以 6 归一化，满足非负且总和为 1
+          </div>
+
+          <div class="flow-node">
+            <strong>B 样条基 <span class="math-inline" data-latex="B_i(t)"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>B</mi><mi>i</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo></math></span> 与空间控制点 <span class="math-inline" data-latex="Q_i"><math xmlns="http://www.w3.org/1998/Math/MathML"><msub><mi>Q</mi><mi>i</mi></msub></math></span></strong>（局部性 + 凸包性）
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="doc-footer">
+      <span>源文件：piecewise_poly_to_bspline_notes_fixed-v8.pdf</span>
+      <span>从分段多项式到截断幂基与 B 样条</span>
+    </footer>
+  </article>
+
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous" onload="renderAllLatex()"></script>
+  <script>
+    function renderAllLatex() {
+      if (typeof window.katex === "undefined") return;
+      document.querySelectorAll("[data-latex]").forEach(function (el) {
+        var latex = el.getAttribute("data-latex");
+        var isBlock = el.classList.contains("math-block");
+        try {
+          window.katex.render(latex, el, {
+            displayMode: isBlock,
+            throwOnError: false
+          });
+        } catch (e) {
+          // Keep native MathML fallback if KaTeX fails
+        }
+      });
+    }
+    if (document.readyState === "complete" && typeof window.katex !== "undefined") {
+      renderAllLatex();
+    }
+  </script>
+</body>
+</html>

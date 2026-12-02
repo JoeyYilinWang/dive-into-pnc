@@ -1,0 +1,19 @@
+---
+title: "前端路径搜索导论"
+subtitle: "规划篇 · 前端（Front-end Path Finding）"
+---
+
+## 本模块定位
+
+在典型的无人机分层规划框架（如 Fast-Planner、EGO-Planner）中，**前端路径搜索（Front-end）** 负责在占据栅格地图或 ESDF 中快速找到一条**绕开障碍物的初始几何路径或动力学可行初值**，为后端轨迹优化提供良好的初始拓扑引导。
+
+::: {.callout-note}
+本模块笔记正在整理中。后端轨迹表示的基础篇已经上线，可直接先阅读 [从分段多项式到截断幂基与 B 样条](../trajectory/piecewise_poly_to_bspline.qmd)。
+:::
+
+## 计划收录主题
+
+- **图搜索基础**：Dijkstra、A* 启发式设计与权重加速（Weighted A*）
+- **网格加速**：Jump Point Search（JPS）原理与 3D 扩展
+- **采样规划**：RRT、RRT* 与 Informed RRT*
+- **动力学前端**：Kinodynamic A*（状态栅格搜索与控制输入采样）

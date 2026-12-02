@@ -1,0 +1,1095 @@
+---
+title: "从分段多项式到截断幂基与 B 样条"
+subtitle: "规划篇 · 后端轨迹优化（轨迹参数化与数学推导）"
+---
+
+这份笔记按从底层到上层的逻辑顺序，完整整理了从分段三次多项式解方程出发，经由自由度与约束拆解、截断幂基构造，最终自然推导出 B 样条基函数与控制点的全过程，并配套了**前端实时交互实验**与 **Python 数值验算代码**。
+
+---
+
+## 一、基础概念：分段多项式与 $C^n$ 连续性
+
+### 1. 为什么要多段拼接？
+
+单段低次多项式表达能力极有限（例如单段二次抛物线的加速度恒为常数，连“先加速再减速”或“S 形绕障”都无法表示）。因此无人机轨迹规划通常采用**分段多项式**——在多个时间区间上分别定义多项式，并在时间分界点处拼接。
+
+### 2. $C^n$ 连续性的严谨含义
+
+字母 $C$ 代表 Continuous（连续），上标 $n$ 表示从 0 阶（函数本身）一直求导到第 $n$ 阶导数都处处存在且连续：
+
+| 连续等级 | 物理含义（针对位置轨迹 $p(t)$） | 分段衔接处的典型表现 |
+| :--- | :--- | :--- |
+| **$C^0$** | 位置连续 | 曲线不断开，但允许出现尖角（速度突变，如 1 次折线） |
+| **$C^1$** | 位置、速度连续 | 拐弯圆滑无尖角，但加速度允许阶跃跳变（如 2 次抛物线拼接） |
+| **$C^2$** | 位置、速度、加速度连续 | 加速度是连续的分段折线，跳变推迟到三阶导 Jerk（如 3 次曲线拼接） |
+| **$C^3$** | 位置、速度、加速度、Jerk 均连续 | 更高阶平滑（如 Minimum Snap 常用 5 次 / 7 次多项式） |
+
+::: {.callout-note title="NOTE"}
+$C^n$ 连续是“至少满足 $n$ 阶”的包含关系，并不要求第 $n + 1$ 阶导数必须断开：
+
+$$
+C^\infty \subset \cdots \subset C^3 \subset C^2 \subset C^1 \subset C^0
+$$
+
+例如 $\sin(t)$ 是 $C^\infty$ 连续的，因此它同时满足 $C^2, C^1, C^0$ 连续。我们说“3 次样条保证 $C^2$ 连续”，是指在一般控制点配置下，至少能保证衔接处加速度不跳变。
+:::
+
+---
+
+## 二、解方程视角：参数个数、约束拆解与自由度账本
+
+设定有效飞行时间区间为 $[t_0, t_K]$，共有 $K + 1$ 个时间分界点 $t_0 < t_1 < \dots < t_K$，中间夹着 $K$ 段三次多项式：
+
+$$
+P_k(t) = c_{k,0} + c_{k,1}t + c_{k,2}t^2 + c_{k,3}t^3, \quad t \in [t_{k-1}, t_k], \quad k = 1, \dots, K
+$$ {#eq-piecewise}
+
+- **原始总参数（总自由度）**：每段 4 个系数 $\rightarrow$ 共 $4K$ 个未知数。
+- **内部连接点个数**：除起点 $t_0$ 和终点 $t_K$ 外，内部共有 $K - 1$ 个连接点 $(t_1, \dots, t_{K-1})$。
+
+下面对比“严格插值”与“避障优化”两种完全不同的约束体系。
+
+### 场景 A：经典三次样条插值（严格穿过所有给定离散点，自由度 = 0）
+
+若强迫曲线必须严格穿过 $K + 1$ 个给定点 $p_0, p_1, \dots, p_K$，并且处处 $C^2$ 连续，一共会列出 $4K$ 个线性方程。
+
+对于每个内部连接点 $t_k$，记左侧曲线终点为 $L$，右侧曲线起点为 $R$。要求两段都经过 $p_k$ 包含 2 个独立方程：$L = p_k$ 和 $R = p_k$。因此这 $4K$ 个方程有两种完全等价的数法（注意切勿重复统计 $L = R$）：
+
+| 约束类别 | 拆法一（按过点优先） | 拆法二（按连续性优先） |
+| :--- | :--- | :--- |
+| 内部连接处：位置相等（$L = R$） | 已蕴含于下方过点方程 | $K - 1$ |
+| 内部连接处：速度、加速度相等 | $2(K - 1)$ | $2(K - 1)$ |
+| 内部连接处：钉死在给定坐标 $p_k$ | $2(K - 1)$（$L = p_k$ 且 $R = p_k$） | $K - 1$（只需 $L = p_k$） |
+| 首尾边界约束（起点 / 终点） | $4$ | $4$ |
+| **方程总数** | **$4K$** | **$4K$** |
+
+::: {.callout-important title="IMPORTANT：首尾边界条件为什么是 4 个而不是 6 个？"}
+- **经典三次样条插值（精确唯一解）**：首尾给定位置（2 个）后，只能从“首尾速度”或“首尾加速度”中二选一（2 个），合计 4 个边界条件。此时方程数 $= 4K =$ 未知数，三对角线性方程组存在精确唯一解。
+- **Fast-Planner 初始化（超定最小二乘）**：无人机起点和终点往往同时指定位置、速度、加速度，共 6 个边界条件。此时总方程数为 $4K + 2$ 个（在 B 样条里对应 $K + 5$ 个方程解 $K + 3$ 个控制点），比未知数多出 2 个，属于超定方程组，因此 Fast-Planner 第一步采用最小二乘（QR 分解）做近似拟合。
+:::
+
+### 场景 B：轨迹避障优化（释放内部过点约束，暴露 $K + 3$ 个自由度）
+
+在避障规划中，前端搜索（如 A*）给出的中间点往往贴着障碍物，只是参考草图——后端优化必须允许中间点自由挪动，不能钉死在前端离散点上。
+
+因此我们删掉“必须经过中间点”的 $K - 1$ 个钉子，只保留唯一不可妥协的物理底线：每个内部连接处左右位置相等、速度相等、加速度相等，即 $3(K - 1)$ 个连续性约束。由此得出核心自由度账本：
+
+$$
+\mathrm{DoF} = 4K - 3(K - 1) = K + 3
+$$ {#eq-dof}
+
+- **关键的线性代数认知**：这剩下的 $K + 3$ 个自由度并不特指原来 $4K$ 个系数中的某一个子集！从几何上看，原本 $4K$ 个系数张成一个 $4K$ 维大空间，而 $3(K - 1)$ 个齐次线性连续性方程在其中切出了一个 $K + 3$ 维的函数子空间（所有满足 $K$ 段、$C^2$ 连续的三次曲线构成的集合）。
+- **工程验证**：若在优化时把起终点的位置、速度、加速度全部锁死（6 个边界条件），剩下能真正用来自由避障与拉直轨迹的自由度为 $(K + 3) - 6 = K - 3$，恰好对应 Fast-Planner 锁死 B 样条首尾各 3 个控制点、仅优化中间 $K - 3$ 个控制点的做法（可在后文的交互实验 3 中亲手验证）。
+
+---
+
+## 三、截断幂基（Truncated Power Basis）的完整推导
+
+在非线性避障优化中，如果直接拿着 $4K$ 个多项式系数并背着 $3(K - 1)$ 个硬等式约束做迭代，求解器每走一步都必须做约束投影，又慢又难收敛。
+
+::: {.callout-note title="NOTE：原因的直观画面（飘出平面 → 垂直拉回平面）"}
+类比三维空间中的一张斜平面（如 $x + y + z = 0$），这张平面代表所有满足等式约束的合法解：
+
+1. **迈出一步（梯度下降）**：优化器从平面上出发，沿目标函数下降最快的负梯度方向迈出一步 $x_{\mathrm{new}} = x - \alpha \nabla J$；
+2. **飘出合法平面**：负梯度方向通常并不躺在这张平面内，迈完这一步后会直接飘到半空中（对应到分段多项式里，就是改完 $4K$ 个系数后，段与段之间断开了、不再 $C^2$ 连续）；
+3. **垂直拉回平面（约束投影）**：为了恢复合法，必须从 $x_{\mathrm{new}}$ 向平面作垂线，找到平面上离它最近的落脚点强行按回平面（对线性约束 $Ax = b$，每一步都要额外求解投影 $x_{\mathrm{proj}} = x_{\mathrm{new}} - A^T(AA^T)^{-1}(Ax_{\mathrm{new}} - b)$）。
+
+迭代几十次就要反复“飘出去 → 解方程拉回来”，既拖慢计算，又容易在约束面附近来回抖动。
+:::
+
+**破局思路**：既然所有满足连续性的合法曲线构成一个 $K + 3$ 维函数子空间（见 @eq-dof），我们就通过显式构造的方式，先把 $3(K - 1)$ 个连续性约束代入并永久“吃掉”，由此生成出这个合法子空间的 $K + 3$ 个基函数（基底）。由于每个基函数天生落在合法子空间内，它们的任意线性组合都会自动满足连续性，从而把 $K + 3$ 个独立自由度完全无约束地暴露出来。
+
+### 1. 五步手推：2 段三次曲线如何 $C^2$ 拼接？
+
+考虑最简单的 2 段三次曲线，在内部节点 $t_1$ 处拼接：
+
+- **第 1 步**：第 1 段（$t < t_1$）是一条普通三次多项式：
+  $$
+  P_1(t) = c_0 + c_1 t + c_2 t^2 + c_3 t^3
+  $$
+- **第 2 步**：第 2 段（$t \ge t_1$）写成第 1 段加上一个修正项 $\Delta P(t)$：
+  $$
+  P_2(t) = P_1(t) + \Delta P(t)
+  $$
+- **第 3 步**：因为两段都是三次多项式，修正项 $\Delta P(t)$ 也是三次多项式，将其在 $t_1$ 处按 $(t - t_1)$ 展开：
+  $$
+  \Delta P(t) = d_0 + d_1(t - t_1) + d_2(t - t_1)^2 + d_3(t - t_1)^3
+  $$
+- **第 4 步**：显式代入 $C^2$ 连续条件（在 $t = t_1$ 处位置、速度、加速度左右相等）：
+  - 位置相等 $\rightarrow \Delta P(t_1) = 0 \Rightarrow d_0 = 0$
+  - 速度相等 $\rightarrow \Delta P'(t_1) = 0 \Rightarrow d_1 = 0$
+  - 加速度相等 $\rightarrow \Delta P''(t_1) = 0 \Rightarrow d_2 = 0$
+- **第 5 步**：前 3 项全部清零，唯一允许保留的项只有 $d_3(t - t_1)^3$！它在 $t < t_1$ 时不生效（为 0），在 $t \ge t_1$ 时启动生效。
+
+为此定义三次截断幂函数：
+
+$$
+(t - t_k)_+^3 = \begin{cases} 0, & t < t_k \\ (t - t_k)^3, & t \ge t_k \end{cases}
+$$ {#eq-trunc-def}
+
+两段曲线即可无约束合并为一行：
+
+$$
+p(t) = c_0 + c_1 t + c_2 t^2 + c_3 t^3 + d_3(t - t_1)_+^3
+$$
+
+### 2. 推广到 $K$ 段：标准截断幂基的完整形式
+
+每多经过一个内部节点 $t_k$，按完全相同的推导，就只被允许新叠加一项 $w_k(t - t_k)_+^3$。因此 $K$ 段 $C^2$ 三次曲线的标准截断幂基为：
+
+$$
+B_{\mathrm{std}} = \{\, 1,\; t,\; t^2,\; t^3,\; (t - t_1)_+^3,\; (t - t_2)_+^3,\; \dots,\; (t - t_{K-1})_+^3 \,\}
+$$
+
+（前 4 项为第 1 段自带，后 $K - 1$ 项为内部节点截断项）
+
+完整轨迹表达式（共 $4 + (K - 1) = K + 3$ 个无约束自由参数）：
+
+$$
+p(t) = c_0 + c_1 t + c_2 t^2 + c_3 t^3 + \sum_{k=1}^{K-1} w_k (t - t_k)_+^3, \quad t \in [t_0, t_K]
+$$ {#eq-trunc-std}
+
+由于显式要求各阶导数相等并砍掉了 $d_0, d_1, d_2$，因此无论怎么随意修改这 $K + 3$ 个系数，整条曲线在所有内部节点处永远自动保持 $C^2$ 连续。
+
+### 3. 系数 $w_k$ 的物理意义：Jerk 跳变量
+
+对单项 $f(t) = w_k(t - t_k)_+^3$ 连续求 3 次导：
+
+- **位置（0 阶）**：$t < t_k$ 为 0；$t \ge t_k$ 为 $w_k(t - t_k)^3$（在 $t_k$ 处连续，值为 0）
+- **速度（1 阶）**：$t < t_k$ 为 0；$t \ge t_k$ 为 $3w_k(t - t_k)^2$（在 $t_k$ 处连续，值为 0）
+- **加速度（2 阶）**：$t < t_k$ 为 0；$t \ge t_k$ 为 $6w_k(t - t_k)$（在 $t_k$ 处连续，值为 0）
+- **加加速度 Jerk（3 阶）**：
+  $$
+  f'''(t) = \begin{cases} 0, & t < t_k \\ 6w_k, & t \ge t_k \end{cases}
+  $$
+
+因此 $w_k$ 的物理意义就是 **$1/6 \times$（在 $t_k$ 时刻三阶导 Jerk 的跳变量）**。
+
+### 4. 截断幂基的工程缺陷（为何不能直接用于优化）
+
+虽然截断幂基（@eq-trunc-std）已经吃掉了 $3(K - 1)$ 个约束，但在实际工程中存在两个致命硬伤：
+
+1. **右侧永不归零——优化与数值计算的灾难**：
+   - **无局部性（强耦合）**：例如一条 10 秒轨迹，在 $t_2 = 2$ 处把 $w_2$ 仅调大 0.1，到了第 10 秒时偏移量会暴涨至 $0.1 \times (10 - 2)^3 = 51.2$ 米！改前面一点，后面整条轨迹全被甩飞。
+   - **矩阵病态**：时间越往后 $(t - t_k)^3$ 数值越大，计算机必须靠极大正负数相减来凑出几米的位置，条件数爆炸、浮点误差极易引发震荡。
+2. **系数缺乏空间几何直觉**：$w_k$ 只是 Jerk 跳变量，与空间位置无关，没有凸包性，无法直接通过约束系数实现避障和速度 / 加速度限幅。
+
+```{=html}
+<div class="interactive-lab" id="lab-trunc-tail">
+  <div class="lab-header">
+    <p class="lab-title">交互实验 1：截断幂基“甩尾效应” vs B 样条局部性</p>
+    <span class="lab-badge">Interactive Lab</span>
+  </div>
+  <p class="lab-desc">
+    拖动滑块微调 t₂ = 2 s 处的系数 w₂，观察截断幂基 w₂(t − 2)₊³ 如何在右侧无限放大（默认 w₂ = 0.10 时在 t = 10 s 飙升至 51.2 m），并与同节点起步的局部 B 样条扰动对比。
+  </p>
+  <div class="lab-controls">
+    <label>
+      扰动权重 w₂ = <strong id="lab1-w-val">0.10</strong>
+      <input type="range" id="lab1-w" min="-0.15" max="0.15" step="0.01" value="0.10">
+    </label>
+    <label>
+      观测时刻 t = <strong id="lab1-t-val">10.0</strong> s
+      <input type="range" id="lab1-t" min="0" max="10" step="0.1" value="10.0">
+    </label>
+    <label>
+      <input type="checkbox" id="lab1-show-bspline" checked> 叠加对比：局部 B 样条基（振幅 ×20 显示）
+    </label>
+    <button type="button" class="lab-btn" id="lab1-reset">重置</button>
+  </div>
+  <div class="lab-canvas-wrap">
+    <canvas id="lab1-canvas" width="760" height="280"></canvas>
+  </div>
+  <div class="lab-readout" id="lab1-readout"></div>
+</div>
+```
+
+---
+
+## 四、从截断幂基自然过渡到 B 样条基
+
+既然截断幂基的根源问题是“右侧不归零”，我们的核心想法就是：**利用旧零件（截断幂函数）做线性组合，让它们在最右边互相抵消归零，从而造出一套“只在局部小区间非零”的新基底！**
+
+### 1. 热身：1 次折线的抵消（3 个节点 $\rightarrow$ 局部三角形）
+
+对于 1 次截断函数 $(t - k)_+$（斜率 $+1$ 的射线），只需在相邻 3 个节点 $0, 1, 2$ 上依次调整斜率（$0 \rightarrow +1 \rightarrow -1 \rightarrow 0$）：
+
+$$
+N_0(t) = (t - 0)_+ - 2(t - 1)_+ + (t - 2)_+
+$$
+
+即可得到一个只在 $[0, 2]$ 非零、$t \ge 2$ 恒等于 0 的标准三角形。
+
+### 2. 3 次局部小山包的详细代数推导（5 个节点 $\rightarrow$ 系数 $1, -4, 6, -4, 1$）
+
+以最简单的整数节点 $0, 1, 2, 3, 4$ 为例，设新零件为：
+
+$$
+M_0(t) = a_0(t - 0)_+^3 + a_1(t - 1)_+^3 + a_2(t - 2)_+^3 + a_3(t - 3)_+^3 + a_4(t - 4)_+^3
+$$
+
+::: {.callout-note title="NOTE"}
+**为什么构造单个小山包时不能包含全局多项式 $1, t, t^2, t^3$？**因为当 $t < 0$ 时，所有截断项 $(t - k)_+^3$ 均为 0。若强行加上 $c_0 + c_1 t + c_2 t^2 + c_3 t^3$，为了满足左侧 $t < 0$ 时恒等于 0，必然被迫令 $c_0 = c_1 = c_2 = c_3 = 0$。
+:::
+
+现在检查右侧 $t \ge 4$：5 项全部启动，按 $(t - k)^3 = t^3 - 3kt^2 + 3k^2 t - k^3$ 展开并合并同类项：
+
+$$
+M_0(t) = \left(\sum_{k=0}^{4} a_k\right) t^3 - 3\left(\sum_{k=0}^{4} k a_k\right) t^2 + 3\left(\sum_{k=0}^{4} k^2 a_k\right) t - \left(\sum_{k=0}^{4} k^3 a_k\right)
+$$
+
+要让 $M_0(t)$ 对所有 $t \ge 4$ 恒等于 0，4 个幂次系数必须同时归零（物理上等价于 Jerk、加速度、速度、位置同时回到 0）：
+
+$$
+\begin{cases}
+a_0 + a_1 + a_2 + a_3 + a_4 = 0 & (1) \\
+a_1 + 2a_2 + 3a_3 + 4a_4 = 0 & (2) \\
+a_1 + 4a_2 + 9a_3 + 16a_4 = 0 & (3) \\
+a_1 + 8a_2 + 27a_3 + 64a_4 = 0 & (4)
+\end{cases}
+$$ {#eq-cancel-system}
+
+- **为什么至少需要 5 个节点？**这里有 4 个齐次线性方程。若只用 4 个节点（4 个未知数），只能解出全 0 的平凡解；至少放入第 5 个未知数 $a_4$，才存在非零解。
+- **逐行消元求解**：
+  1. $(3) - (2)$ 得：$a_2 + 3a_3 + 6a_4 = 0 \quad (5)$
+  2. $(4) - (3)$ 得：$2a_2 + 9a_3 + 24a_4 = 0 \quad (6)$
+  3. $(6) - 2 \times (5)$ 得：$3a_3 + 12a_4 = 0 \Rightarrow a_3 = -4a_4$
+  4. 依次回代得：$a_2 = 6a_4,\; a_1 = -4a_4,\; a_0 = a_4$。
+
+令 $a_4 = 1$，得到局部小山包：
+
+$$
+M_0(t) = t_+^3 - 4(t - 1)_+^3 + 6(t - 2)_+^3 - 4(t - 3)_+^3 + (t - 4)_+^3
+$$ {#eq-m0}
+
+在各整数节点处的取值呈对称钟形：$0 \rightarrow 1 \rightarrow 4 \rightarrow 1 \rightarrow 0$，且 $t < 0$ 与 $t \ge 4$ 恒为 0，天生处处 $C^2$ 连续。
+
+### 3. 全截断形式、辅助节点与定义域裁剪
+
+如何在有效区间 $[t_0, t_K]$ 上把 $1, t, t^2, t^3$ 也无缝换成小山包？关键在于**定义域严格限制在 $[t_0, t_K]$ 内**。
+
+在起点 $t_0$ 左侧借用 3 个辅助节点 $t_{-3} < t_{-2} < t_{-1} < t_0$。当时间进入正式区间 $t \in [t_0, t_K]$ 时，以下 4 个提前启动的截断项全程处于打开状态：
+
+$$
+(t - t_{-3})_+^3 = (t - t_{-3})^3, \quad (t - t_{-2})_+^3 = (t - t_{-2})^3, \quad (t - t_{-1})_+^3 = (t - t_{-1})^3, \quad (t - t_0)_+^3 = (t - t_0)^3
+$$
+
+它们是 4 个线性无关的三次多项式，在 $[t_0, t_K]$ 上张成的空间 100% 等价于 $\{1, t, t^2, t^3\}$！于是标准截断幂基可等价改写为全截断形式：
+
+$$
+p(t) = \sum_{k=-3}^{K-1} \tilde{w}_k (t - t_k)_+^3, \quad t \in [t_0, t_K]
+$$
+
+::: {.callout-tip title="TIP"}
+关于“为何忽略了更左侧的全局多项式”与有效定义域的本质：在 $t < t_0$ 的辅助区间里，这套全截断基中处于激活状态的截断项不足 4 项，撑不满 4 维三次多项式空间（因此无法表示任意曲线）；但只要把定义域裁剪在有效区间 $[t_0, t_K]$ 内，提前打开的这 4 项就已完全占满全局三次多项式的 4 个维度。
+:::
+
+**从全截断形式自然过渡到局部小山包**：在上面的全截断形式中，因为每个截断幂函数在右侧永不归零，当轨迹走到最后一段 $[t_{K-1}, t_K]$ 时，前面所有的 $K + 3$ 项全都处于激活状态，彼此线性相关、强耦合在一起。然而对于单段三次多项式区间 $[t_{K-1}, t_K]$ 而言，它本质上只需要 4 个线性无关的基函数即可完整表示——如果能把更早的项全部抵消归零，让每一段上都恰好只剩下 4 个线性无关的局部基，就是最理想的状态。
+
+这正好对应我们前面构造出的**局部小山包 $M_i(t)$**：由于每个小山包只跨越 4 个区间（5 个节点），更早起步的小山包在进入 $[t_{K-1}, t_K]$ 之前就已经归零，因此该段上恰好只剩 $M_{K-4}, M_{K-3}, M_{K-2}, M_{K-1}$ 这 4 个小山包处于激活状态。
+
+::: {.proof-box}
+::: {.proof-box-title}
+为什么这 4 个小山包在当前段上天然线性无关？
+:::
+以 $K = 4$ 且取均匀整数节点 $t_k = k$ 为例，最后一段 $[t_3, t_4] = [3, 4]$ 上覆盖的 4 个小山包是 $M_0, M_1, M_2, M_3$。在 $t \in [3, 4]$ 上，节点 $\ge 4$ 的截断项全为 0，只有节点 $\le 3$ 的项被激活，将其写成矩阵形式：
+
+$$
+\begin{pmatrix} M_0(t) \\ M_1(t) \\ M_2(t) \\ M_3(t) \end{pmatrix}
+=
+\begin{pmatrix}
+1 & -4 & 6 & -4 \\
+0 & 1 & -4 & 6 \\
+0 & 0 & 1 & -4 \\
+0 & 0 & 0 & 1
+\end{pmatrix}
+\begin{pmatrix} (t - 0)^3 \\ (t - 1)^3 \\ (t - 2)^3 \\ (t - 3)^3 \end{pmatrix}
+$$ {#eq-upper-tri}
+
+右端 4 个平移三次项 $(t - 0)^3, (t - 1)^3, (t - 2)^3, (t - 3)^3$（节点互异，对应范德蒙德矩阵满秩）线性无关；中间变换矩阵是对角线全为 1 的上三角矩阵（行列式 $= 1 \neq 0$，可逆）。线性无关的基乘上可逆矩阵，得到的 $M_0, M_1, M_2, M_3$ 必然严格线性无关，足以完整张成该段的三次多项式空间。该结论对有效区间 $[t_0, t_K]$ 内的任意一段均成立。
+:::
+
+**右端为何也要补上 3 个辅助节点？**为了把上面最后 3 个小山包真正构造出来，每个小山包都必须凑齐连续的 5 个节点才能完成右侧抵消，而有效节点只到 $t_K$ 为止，往右数时节点都不够用：
+
+- $M_{K-3}(t)$ 需要 $t_{K-3},\; t_{K-2},\; t_{K-1},\; t_K,\; \mathbf{t_{K+1}}$（缺 1 个）；
+- $M_{K-2}(t)$ 需要 $t_{K-2},\; t_{K-1},\; t_K,\; \mathbf{t_{K+1}},\; \mathbf{t_{K+2}}$（缺 2 个）；
+- $M_{K-1}(t)$ 需要 $t_{K-1},\; t_K,\; \mathbf{t_{K+1}},\; \mathbf{t_{K+2}},\; \mathbf{t_{K+3}}$（缺 3 个）。
+
+因此在右端补上 3 个辅助节点 $t_{K+1}, t_{K+2}, t_{K+3}$（它们在 $[t_0, t_K]$ 上对应截断项恒为 0，完全不改变有效轨迹，仅用于在 $t > t_K$ 处把尾巴依次压回 0），就可以按起点 $i = -3, -2, \dots, K - 1$ 依次捏出全部 $K + 3$ 个局部小山包。
+
+| 维度对照（3 次，$p = 3$） | 数量公式 | 说明 |
+| :--- | :--- | :--- |
+| 有效曲线段数 | $K$ | 实际飞行的轨迹段数 |
+| 有效时间分界点 | $K + 1$ | $t_0, t_1, \dots, t_K$（分段多项式视角下的全部节点） |
+| 内部连续性约束 | $3(K - 1)$ | 位置、速度、加速度相等底线 |
+| 剩余自由度 = 控制点数量 | $K + 3$ | $4K - 3(K - 1) = K + 3$（记作 $N + 1$，即 $N = K + 2$） |
+| 头尾辅助节点 | $3 + 3 = 6$ | 仅用于 B 样条统一构造边界基函数 |
+| B 样条完整节点数 | $K + 7$ | 总下标 $M = N + p + 1 = K + 6$（共 $M + 1 = K + 7$ 个节点） |
+
+### 4. 归一化与“控制点”的诞生
+
+在有效区间 $[t_0, t_K]$ 内的任意时刻 $t$，恰好有 4 个小山包重叠覆盖，且它们的数值总和恒等于 6（例如节点处 $1 + 4 + 1 = 6$）。将每个小山包除以 6 归一化，即得最终的 3 次 B 样条基函数：
+
+$$
+B_i(t) = \frac{1}{6} M_i(t)
+$$ {#eq-bspline-norm}
+
+此时新基底满足两条核心性质：**非负性** $B_i(t) \ge 0$ 与**单位分解性** $\sum_i B_i(t) \equiv 1$。将位移曲线改写到这套新基底下：
+
+$$
+p(t) = \sum_{i=0}^{N} Q_i B_i(t), \quad t \in [t_p, t_{M-p}]
+$$ {#eq-bspline-curve}
+
+由于任意时刻的位移 $p(t)$ 都是相邻 4 个新系数 $Q_i$ 的加权平均（凸组合），因此展开系数 $Q_i$ 自动获得了空间坐标量纲与直观几何意义，由此正式被称为**控制点（Control Points）**，并天然附赠了凸包性与局部修改能力。
+
+```{=html}
+<div class="interactive-lab" id="lab-basis-unity">
+  <div class="lab-header">
+    <p class="lab-title">交互实验 2：B 样条基函数重叠、定义域裁剪与单位分解</p>
+    <span class="lab-badge">Interactive Lab</span>
+  </div>
+  <p class="lab-desc">
+    以 K = 4（有效定义域 [0, 4]，共 K + 3 = 7 个基函数 B₀ ~ B₆）为例。拖动时间探针 t，验证在有效区间 [0, 4] 内恰好有 4 个基函数激活且总和恒等于 1；拖到左右辅助区间 [-3, 0) 或 (4, 7] 时，总和跌破 1（直观理解定义域裁剪）。
+  </p>
+  <div class="lab-controls">
+    <label>
+      时间探针 t = <strong id="lab2-t-val">2.30</strong>
+      <input type="range" id="lab2-t" min="-1.5" max="5.5" step="0.05" value="2.30">
+    </label>
+    <label>
+      <input type="checkbox" id="lab2-show-sum" checked> 显示基函数总和曲线 Σ Bᵢ(t)
+    </label>
+  </div>
+  <div class="lab-canvas-wrap">
+    <canvas id="lab2-canvas" width="760" height="270"></canvas>
+  </div>
+  <div class="lab-readout" id="lab2-readout"></div>
+</div>
+
+<div class="interactive-lab" id="lab-control-points">
+  <div class="lab-header">
+    <p class="lab-title">交互实验 3：拖拽 2D 均匀 3 次 B 样条控制点（局部性、凸包与 Fast-Planner 锁边验证）</p>
+    <span class="lab-badge">Interactive Lab</span>
+  </div>
+  <p class="lab-desc">
+    共 K = 4 段轨迹（4 种颜色区分），对应 K + 3 = 7 个控制点 Q₀ ~ Q₆。用鼠标/手指拖动任意控制点：观察只影响最多 4 段曲线的局部性，以及每段轨迹严格落入其 4 个控制点构成的凸包（半透明多边形）之内。
+  </p>
+  <div class="lab-controls">
+    <label>
+      <input type="checkbox" id="lab3-show-hull" checked> 显示当前激活段凸包（Convex Hull）
+    </label>
+    <label>
+      <input type="checkbox" id="lab3-lock-ends"> 模拟 Fast-Planner 锁死首尾各 3 点（仅余 K − 3 = 1 个自由点 Q₃）
+    </label>
+    <button type="button" class="lab-btn" id="lab3-reset">重置控制点</button>
+  </div>
+  <div class="lab-canvas-wrap">
+    <canvas id="lab3-canvas" width="760" height="340"></canvas>
+  </div>
+  <div class="lab-readout" id="lab3-readout"></div>
+</div>
+```
+
+---
+
+## 五、全流程逻辑总览
+
+```{=html}
+<div class="pnc-flowchart">
+  <div class="pnc-flow-node">
+    <strong>K 段三次多项式</strong>（4K 个参数，K + 1 个有效分界点）
+  </div>
+  <div class="pnc-flow-arrow">↓ 保留 3(K − 1) 个 C² 连续性底线</div>
+  <div class="pnc-flow-node">
+    <strong>K + 3 维函数空间</strong>（K + 3 个独立自由度）
+  </div>
+  <div class="pnc-flow-arrow">↓ 显式代入导数相等条件</div>
+  <div class="pnc-flow-node">
+    <div><strong>标准截断幂基</strong>：1, t, t², t³ + (K − 1) 个 (t − tₖ)₊³</div>
+    <div class="pnc-flow-sub">缺陷：右侧不归零、系数仅为 Jerk 跳变量</div>
+  </div>
+  <div class="pnc-flow-arrow">
+    <div>↓ 左侧借 3 个节点改写为全截断形式（裁剪在 [t₀, tₖ]）</div>
+    <div>↓ 相邻 5 节点线性抵消（1, −4, 6, −4, 1），右侧借 3 节点补齐</div>
+  </div>
+  <div class="pnc-flow-node">
+    <strong>K + 3 个局部 C² 小山包 Mᵢ(t)</strong>（仅占 4 格）
+  </div>
+  <div class="pnc-flow-arrow">↓ 除以 6 归一化，满足非负且总和为 1</div>
+  <div class="pnc-flow-node">
+    <strong>B 样条基 Bᵢ(t) 与空间控制点 Qᵢ</strong>（局部性 + 凸包性）
+  </div>
+</div>
+```
+
+---
+
+## 六、Python 数值验算实验
+
+以下脚本可直接复制到本地 Python（需安装 `numpy`）或 Google Colab 中运行，一键交叉验证本文最核心的三条代数结论：
+
+1. 解方程组 (@eq-cancel-system) 的零空间，精确得到系数 $[1, -4, 6, -4, 1]$；
+2. 检验 (@eq-upper-tri) 中的上三角变换矩阵行列式为 $1$ 且满秩；
+3. 在有效区间 $[0, K]$ 上密集采样，验证 $K + 3$ 个归一化 B 样条基函数满足非负性与单位分解 $\sum_i B_i(t) \equiv 1$。
+
+```python
+import numpy as np
+
+# 1. 求解 4x5 齐次线性方程组（公式 5）的零空间 -> 验证系数 [1, -4, 6, -4, 1]
+A = np.array([
+    [1, 1, 1, 1, 1],
+    [0, 1, 2, 3, 4],
+    [0, 1, 4, 9, 16],
+    [0, 1, 8, 27, 64],
+], dtype=float)
+
+_, _, Vt = np.linalg.svd(A)
+null_vec = Vt[-1]
+coeffs = null_vec / null_vec[-1]  # 令 a4 = 1
+print("1) 局部小山包抵消系数:", np.round(coeffs, 6))
+
+# 2. 验证上三角变换矩阵（公式 7）可逆且行列式为 1
+T = np.array([
+    [1, -4,  6, -4],
+    [0,  1, -4,  6],
+    [0,  0,  1, -4],
+    [0,  0,  0,  1],
+], dtype=float)
+print("2) 变换矩阵行列式 det(T) =", round(np.linalg.det(T), 6), "秩 =", np.linalg.matrix_rank(T))
+
+# 3. 构造全部 K + 3 个 3 次 B 样条基函数并验证有效区间 [0, K] 上的单位分解
+def trunc_cube(t, knot):
+    return np.maximum(t - knot, 0.0) ** 3
+
+def bspline_basis(t, start_knot):
+    m = (
+        1.0 * trunc_cube(t, start_knot)
+        - 4.0 * trunc_cube(t, start_knot + 1)
+        + 6.0 * trunc_cube(t, start_knot + 2)
+        - 4.0 * trunc_cube(t, start_knot + 3)
+        + 1.0 * trunc_cube(t, start_knot + 4)
+    )
+    return m / 6.0
+
+K = 4
+t_grid = np.linspace(0.0, K, 1001)
+starts = range(-3, K)  # 共 K + 3 = 7 个基函数
+B_vals = np.array([bspline_basis(t_grid, s) for s in starts])
+
+print("3) 基函数个数:", len(starts), "(K + 3)")
+print("   非负性检查 min(B_i):", B_vals.min())
+print("   单位分解最大误差 max|sum(B_i) - 1|:", np.max(np.abs(B_vals.sum(axis=0) - 1.0)))
+```
+
+```{=html}
+<script>
+(function () {
+  function isDark() {
+    return document.body.classList.contains("quarto-dark");
+  }
+
+  function themeColors() {
+    if (isDark()) {
+      return {
+        bg: "#0f172a",
+        grid: "#1e293b",
+        axis: "#475569",
+        text: "#cbd5e1",
+        muted: "#94a3b8",
+        accent: "#60a5fa",
+        danger: "#f87171",
+        green: "#34d399",
+        shade: "rgba(96, 165, 250, 0.12)"
+      };
+    }
+    return {
+      bg: "#ffffff",
+      grid: "#eef2f7",
+      axis: "#94a3b8",
+      text: "#1e293b",
+      muted: "#64748b",
+      accent: "#2563a6",
+      danger: "#dc2626",
+      green: "#16a34a",
+      shade: "rgba(37, 99, 166, 0.08)"
+    };
+  }
+
+  function trunc3(t, k) {
+    return t > k ? Math.pow(t - k, 3) : 0;
+  }
+
+  function bspline3(t, s) {
+    return (
+      trunc3(t, s) -
+      4 * trunc3(t, s + 1) +
+      6 * trunc3(t, s + 2) -
+      4 * trunc3(t, s + 3) +
+      trunc3(t, s + 4)
+    ) / 6.0;
+  }
+
+  // ==========================================================
+  // LAB 1: Truncated Power Basis Tail Blowup vs Local B-Spline
+  // ==========================================================
+  function initLab1() {
+    var canvas = document.getElementById("lab1-canvas");
+    if (!canvas) return;
+    var ctx = canvas.getContext("2d");
+    var wSlider = document.getElementById("lab1-w");
+    var tSlider = document.getElementById("lab1-t");
+    var bCheck = document.getElementById("lab1-show-bspline");
+    var wVal = document.getElementById("lab1-w-val");
+    var tVal = document.getElementById("lab1-t-val");
+    var readout = document.getElementById("lab1-readout");
+    var resetBtn = document.getElementById("lab1-reset");
+
+    function draw() {
+      var C = themeColors();
+      var W = canvas.width, H = canvas.height;
+      var padL = 56, padR = 24, padT = 22, padB = 34;
+      var pw = W - padL - padR, ph = H - padT - padB;
+      var w2 = parseFloat(wSlider.value);
+      var tProbe = parseFloat(tSlider.value);
+      wVal.textContent = w2.toFixed(2);
+      tVal.textContent = tProbe.toFixed(1);
+
+      var yMax = 80, yMin = -80;
+      function tx(t) { return padL + (t / 10) * pw; }
+      function ty(y) { return padT + ((yMax - y) / (yMax - yMin)) * ph; }
+
+      ctx.fillStyle = C.bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Grid
+      ctx.strokeStyle = C.grid;
+      ctx.lineWidth = 1;
+      for (var gx = 0; gx <= 10; gx++) {
+        ctx.beginPath();
+        ctx.moveTo(tx(gx), padT);
+        ctx.lineTo(tx(gx), H - padB);
+        ctx.stroke();
+      }
+      [-60, -30, 0, 30, 60].forEach(function (gy) {
+        ctx.beginPath();
+        ctx.moveTo(padL, ty(gy));
+        ctx.lineTo(W - padR, ty(gy));
+        ctx.stroke();
+      });
+
+      // Axes
+      ctx.strokeStyle = C.axis;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(padL, ty(0));
+      ctx.lineTo(W - padR, ty(0));
+      ctx.moveTo(padL, padT);
+      ctx.lineTo(padL, H - padB);
+      ctx.stroke();
+
+      // Knot t2 = 2 vertical dashed line
+      ctx.save();
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = C.muted;
+      ctx.beginPath();
+      ctx.moveTo(tx(2), padT);
+      ctx.lineTo(tx(2), H - padB);
+      ctx.stroke();
+      ctx.restore();
+
+      // Optional local B-spline comparison (support [2, 6])
+      if (bCheck.checked) {
+        ctx.strokeStyle = C.green;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        for (var i = 0; i <= 200; i++) {
+          var t = (i / 200) * 10;
+          var val = (w2 * 200) * bspline3(t, 2); // scaled to remain clearly visible
+          var px = tx(t), py = ty(val);
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+
+      // Truncated power curve w2 * (t - 2)_+^3
+      ctx.strokeStyle = C.danger;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      for (var j = 0; j <= 250; j++) {
+        var tj = (j / 250) * 10;
+        var vj = w2 * trunc3(tj, 2);
+        var clamped = Math.max(yMin, Math.min(yMax, vj));
+        var xj = tx(tj), yj = ty(clamped);
+        if (j === 0) ctx.moveTo(xj, yj); else ctx.lineTo(xj, yj);
+      }
+      ctx.stroke();
+
+      // Probe marker
+      var pVal = w2 * trunc3(tProbe, 2);
+      var vVal = tProbe > 2 ? 3 * w2 * Math.pow(tProbe - 2, 2) : 0;
+      var aVal = tProbe > 2 ? 6 * w2 * (tProbe - 2) : 0;
+      var jVal = tProbe >= 2 ? 6 * w2 : 0;
+
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = C.accent;
+      ctx.beginPath();
+      ctx.moveTo(tx(tProbe), padT);
+      ctx.lineTo(tx(tProbe), H - padB);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = C.danger;
+      ctx.beginPath();
+      ctx.arc(tx(tProbe), ty(Math.max(yMin, Math.min(yMax, pVal))), 5.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Labels
+      ctx.fillStyle = C.muted;
+      ctx.font = "12px -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      for (var lx = 0; lx <= 10; lx += 2) {
+        ctx.fillText(lx + "s", tx(lx), H - 12);
+      }
+      ctx.fillText("t₂ = 2s", tx(2), padT - 6);
+      ctx.textAlign = "right";
+      [-60, -30, 0, 30, 60].forEach(function (ly) {
+        ctx.fillText(ly + "m", padL - 8, ty(ly) + 4);
+      });
+
+      // Legend
+      ctx.textAlign = "left";
+      ctx.fillStyle = C.danger;
+      ctx.fillText("━ 截断幂基 w₂(t−2)₊³（右侧永不归零）", padL + 12, padT + 16);
+      if (bCheck.checked) {
+        ctx.fillStyle = C.green;
+        ctx.fillText("━ 局部 B 样条（仅在 [2, 6] 非零，t ≥ 6 彻底归零）", padL + 12, padT + 34);
+      }
+
+      readout.innerHTML =
+        "<span>位置偏移 p(t) = <strong>" + pVal.toFixed(2) + " m</strong></span>" +
+        "<span>速度 p'(t) = <strong>" + vVal.toFixed(2) + " m/s</strong></span>" +
+        "<span>加速度 p''(t) = <strong>" + aVal.toFixed(2) + " m/s²</strong></span>" +
+        "<span>Jerk p'''(t) = <strong>" + jVal.toFixed(2) + " m/s³</strong></span>";
+    }
+
+    wSlider.addEventListener("input", draw);
+    tSlider.addEventListener("input", draw);
+    bCheck.addEventListener("change", draw);
+    resetBtn.addEventListener("click", function () {
+      wSlider.value = "0.10";
+      tSlider.value = "10.0";
+      bCheck.checked = true;
+      draw();
+    });
+    draw();
+    return draw;
+  }
+
+  // ==========================================================
+  // LAB 2: B-Spline Basis Overlap & Partition of Unity
+  // ==========================================================
+  function initLab2() {
+    var canvas = document.getElementById("lab2-canvas");
+    if (!canvas) return;
+    var ctx = canvas.getContext("2d");
+    var tSlider = document.getElementById("lab2-t");
+    var sumCheck = document.getElementById("lab2-show-sum");
+    var tVal = document.getElementById("lab2-t-val");
+    var readout = document.getElementById("lab2-readout");
+
+    var palette = ["#e11d48", "#ea580c", "#ca8a04", "#16a34a", "#0284c7", "#4f46e5", "#9333ea"];
+    var starts = [-3, -2, -1, 0, 1, 2, 3]; // 7 basis functions for K=4 on [0,4]
+
+    function draw() {
+      var C = themeColors();
+      var W = canvas.width, H = canvas.height;
+      var padL = 48, padR = 22, padT = 24, padB = 34;
+      var pw = W - padL - padR, ph = H - padT - padB;
+      var tMin = -2, tMax = 6;
+      var tProbe = parseFloat(tSlider.value);
+      tVal.textContent = tProbe.toFixed(2);
+
+      function tx(t) { return padL + ((t - tMin) / (tMax - tMin)) * pw; }
+      function ty(y) { return padT + ((1.15 - y) / 1.2) * ph; }
+
+      ctx.fillStyle = C.bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Shade valid domain [0, 4]
+      ctx.fillStyle = C.shade;
+      ctx.fillRect(tx(0), padT, tx(4) - tx(0), ty(0) - padT);
+
+      // Grid
+      ctx.strokeStyle = C.grid;
+      ctx.lineWidth = 1;
+      for (var gx = -2; gx <= 6; gx++) {
+        ctx.beginPath();
+        ctx.moveTo(tx(gx), padT);
+        ctx.lineTo(tx(gx), ty(0));
+        ctx.stroke();
+      }
+      [0, 0.25, 0.5, 0.75, 1.0].forEach(function (gy) {
+        ctx.beginPath();
+        ctx.moveTo(padL, ty(gy));
+        ctx.lineTo(W - padR, ty(gy));
+        ctx.stroke();
+      });
+
+      // Axes
+      ctx.strokeStyle = C.axis;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(padL, ty(0));
+      ctx.lineTo(W - padR, ty(0));
+      ctx.stroke();
+
+      // Draw each B_i(t)
+      var activeList = [];
+      var sumAtProbe = 0;
+
+      starts.forEach(function (s, idx) {
+        var valAtProbe = bspline3(tProbe, s);
+        sumAtProbe += valAtProbe;
+        var isActive = valAtProbe > 1e-6;
+        if (isActive) {
+          activeList.push({ idx: idx, val: valAtProbe, color: palette[idx] });
+        }
+
+        ctx.strokeStyle = palette[idx];
+        ctx.globalAlpha = isActive ? 1.0 : 0.28;
+        ctx.lineWidth = isActive ? 2.6 : 1.5;
+        ctx.beginPath();
+        for (var i = 0; i <= 260; i++) {
+          var t = tMin + (i / 260) * (tMax - tMin);
+          var y = bspline3(t, s);
+          if (i === 0) ctx.moveTo(tx(t), ty(y));
+          else ctx.lineTo(tx(t), ty(y));
+        }
+        ctx.stroke();
+        ctx.globalAlpha = 1.0;
+
+        if (isActive) {
+          ctx.fillStyle = palette[idx];
+          ctx.beginPath();
+          ctx.arc(tx(tProbe), ty(valAtProbe), 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      });
+
+      // Draw sum curve
+      if (sumCheck.checked) {
+        ctx.save();
+        ctx.setLineDash([6, 4]);
+        ctx.strokeStyle = C.text;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        for (var k = 0; k <= 260; k++) {
+          var tk = tMin + (k / 260) * (tMax - tMin);
+          var sum = 0;
+          for (var m = 0; m < starts.length; m++) sum += bspline3(tk, starts[m]);
+          if (k === 0) ctx.moveTo(tx(tk), ty(sum));
+          else ctx.lineTo(tx(tk), ty(sum));
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Probe line
+      ctx.strokeStyle = C.accent;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(tx(tProbe), padT);
+      ctx.lineTo(tx(tProbe), ty(0));
+      ctx.stroke();
+
+      // Axis labels
+      ctx.fillStyle = C.muted;
+      ctx.font = "12px -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      for (var lx = -2; lx <= 6; lx++) {
+        ctx.fillText("t=" + lx, tx(lx), H - 12);
+      }
+      ctx.fillStyle = C.accent;
+      ctx.fillText("有效定义域 [t₀, t₄] = [0, 4]（总和恒为 1）", tx(2), padT - 7);
+
+      ctx.textAlign = "right";
+      ctx.fillStyle = C.muted;
+      [0, 0.5, 1.0].forEach(function (ly) {
+        ctx.fillText(ly.toFixed(1), padL - 8, ty(ly) + 4);
+      });
+
+      var inDomain = tProbe >= 0 && tProbe <= 4;
+      var partsHtml = activeList.map(function (a) {
+        return '<span style="color:' + a.color + ';font-weight:600">B' + a.idx + "=" + a.val.toFixed(3) + "</span>";
+      }).join(" + ");
+
+      readout.innerHTML =
+        "<span>当前激活项（" + activeList.length + " 个）：" + (partsHtml || "无") + "</span>" +
+        "<span>总和 ΣBᵢ(t) = <strong>" + sumAtProbe.toFixed(4) + "</strong>" +
+        (inDomain ? "（有效区间内，满足单位分解）" : "（辅助区间，撑不满 4 维空间）") + "</span>";
+    }
+
+    tSlider.addEventListener("input", draw);
+    sumCheck.addEventListener("change", draw);
+    draw();
+    return draw;
+  }
+
+  // ==========================================================
+  // LAB 3: 2D Interactive Cubic B-Spline Control Points & Hull
+  // ==========================================================
+  function initLab3() {
+    var canvas = document.getElementById("lab3-canvas");
+    if (!canvas) return;
+    var ctx = canvas.getContext("2d");
+    var hullCheck = document.getElementById("lab3-show-hull");
+    var lockCheck = document.getElementById("lab3-lock-ends");
+    var resetBtn = document.getElementById("lab3-reset");
+    var readout = document.getElementById("lab3-readout");
+
+    var defaultPts = [
+      { x: 75,  y: 255 },
+      { x: 160, y: 115 },
+      { x: 270, y: 80  },
+      { x: 380, y: 245 },
+      { x: 495, y: 265 },
+      { x: 605, y: 120 },
+      { x: 690, y: 195 }
+    ];
+    var pts = defaultPts.map(function (p) { return { x: p.x, y: p.y }; });
+    var draggingIdx = -1;
+    var activeIdx = 3;
+    var segColors = ["#e11d48", "#d97706", "#059669", "#2563eb"];
+
+    function cross(o, a, b) {
+      return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    }
+
+    function convexHull(points) {
+      var sorted = points.slice().sort(function (a, b) {
+        return a.x === b.x ? a.y - b.y : a.x - b.x;
+      });
+      var lower = [];
+      for (var i = 0; i < sorted.length; i++) {
+        while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], sorted[i]) <= 0) {
+          lower.pop();
+        }
+        lower.push(sorted[i]);
+      }
+      var upper = [];
+      for (var j = sorted.length - 1; j >= 0; j--) {
+        while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], sorted[j]) <= 0) {
+          upper.pop();
+        }
+        upper.push(sorted[j]);
+      }
+      upper.pop();
+      lower.pop();
+      return lower.concat(upper);
+    }
+
+    // Uniform cubic B-spline segment s in [0, 3], u in [0, 1] using Q_s..Q_{s+3}
+    function evalSeg(s, u) {
+      var u2 = u * u, u3 = u2 * u;
+      var b0 = Math.pow(1 - u, 3) / 6;
+      var b1 = (3 * u3 - 6 * u2 + 4) / 6;
+      var b2 = (-3 * u3 + 3 * u2 + 3 * u + 1) / 6;
+      var b3 = u3 / 6;
+      var p0 = pts[s], p1 = pts[s + 1], p2 = pts[s + 2], p3 = pts[s + 3];
+      return {
+        x: b0 * p0.x + b1 * p1.x + b2 * p2.x + b3 * p3.x,
+        y: b0 * p0.y + b1 * p1.y + b2 * p2.y + b3 * p3.y
+      };
+    }
+
+    function isLocked(idx) {
+      return lockCheck.checked && (idx < 3 || idx > 3);
+    }
+
+    function draw() {
+      var C = themeColors();
+      var W = canvas.width, H = canvas.height;
+
+      ctx.fillStyle = C.bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Subtle background grid
+      ctx.strokeStyle = C.grid;
+      ctx.lineWidth = 1;
+      for (var gx = 40; gx < W; gx += 40) {
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke();
+      }
+      for (var gy = 40; gy < H; gy += 40) {
+        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
+      }
+
+      // Draw convex hulls for segments affected by activeIdx (or all 4 lightly)
+      if (hullCheck.checked) {
+        for (var s = 0; s < 4; s++) {
+          var affected = activeIdx >= s && activeIdx <= s + 3;
+          var hull = convexHull([pts[s], pts[s + 1], pts[s + 2], pts[s + 3]]);
+          if (hull.length >= 3) {
+            ctx.beginPath();
+            ctx.moveTo(hull[0].x, hull[0].y);
+            for (var h = 1; h < hull.length; h++) ctx.lineTo(hull[h].x, hull[h].y);
+            ctx.closePath();
+            ctx.fillStyle = segColors[s];
+            ctx.globalAlpha = affected ? 0.10 : 0.03;
+            ctx.fill();
+            ctx.strokeStyle = segColors[s];
+            ctx.globalAlpha = affected ? 0.45 : 0.14;
+            ctx.lineWidth = 1.2;
+            ctx.setLineDash([4, 4]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.globalAlpha = 1.0;
+          }
+        }
+      }
+
+      // Control polygon
+      ctx.strokeStyle = C.axis;
+      ctx.lineWidth = 1.3;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (var k = 1; k < pts.length; k++) ctx.lineTo(pts[k].x, pts[k].y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Draw 4 cubic B-spline segments in distinct colors
+      var affectedSegs = [];
+      for (var seg = 0; seg < 4; seg++) {
+        var isAff = activeIdx >= seg && activeIdx <= seg + 3;
+        if (isAff) affectedSegs.push("段 " + (seg + 1));
+        ctx.strokeStyle = segColors[seg];
+        ctx.lineWidth = isAff ? 4.0 : 2.6;
+        ctx.beginPath();
+        for (var step = 0; step <= 48; step++) {
+          var p = evalSeg(seg, step / 48);
+          if (step === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        }
+        ctx.stroke();
+
+        // Knot junction dot
+        var pStart = evalSeg(seg, 0);
+        ctx.fillStyle = C.bg;
+        ctx.strokeStyle = segColors[seg];
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(pStart.x, pStart.y, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      var pEnd = evalSeg(3, 1);
+      ctx.fillStyle = C.bg;
+      ctx.strokeStyle = segColors[3];
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(pEnd.x, pEnd.y, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Draw control points
+      pts.forEach(function (pt, idx) {
+        var locked = isLocked(idx);
+        var isSel = idx === activeIdx;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, isSel ? 9 : 7.5, 0, Math.PI * 2);
+        ctx.fillStyle = locked ? C.muted : (isSel ? "#2563a6" : "#1b365d");
+        ctx.fill();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = C.text;
+        ctx.font = "bold 12px -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("Q" + idx + (locked ? "🔒" : ""), pt.x, pt.y - 13);
+      });
+
+      readout.innerHTML =
+        "<span>当前选中控制点：<strong>Q" + activeIdx + "</strong>（" + (isLocked(activeIdx) ? "已锁死" : "可拖动") + "）</span>" +
+        "<span>受 Q" + activeIdx + " 影响的局部轨迹段：<strong>" + affectedSegs.join("、") + "</strong>（共 " + affectedSegs.length + " / 4 段）</span>";
+    }
+
+    function getPos(evt) {
+      var rect = canvas.getBoundingClientRect();
+      var clientX = evt.touches ? evt.touches[0].clientX : evt.clientX;
+      var clientY = evt.touches ? evt.touches[0].clientY : evt.clientY;
+      return {
+        x: (clientX - rect.left) * (canvas.width / rect.width),
+        y: (clientY - rect.top) * (canvas.height / rect.height)
+      };
+    }
+
+    function onDown(evt) {
+      var pos = getPos(evt);
+      for (var i = 0; i < pts.length; i++) {
+        var dx = pos.x - pts[i].x, dy = pos.y - pts[i].y;
+        if (dx * dx + dy * dy <= 225) {
+          activeIdx = i;
+          if (!isLocked(i)) {
+            draggingIdx = i;
+          }
+          draw();
+          evt.preventDefault();
+          return;
+        }
+      }
+    }
+
+    function onMove(evt) {
+      if (draggingIdx === -1) return;
+      var pos = getPos(evt);
+      pts[draggingIdx].x = Math.max(20, Math.min(canvas.width - 20, pos.x));
+      pts[draggingIdx].y = Math.max(24, Math.min(canvas.height - 20, pos.y));
+      draw();
+      evt.preventDefault();
+    }
+
+    function onUp() {
+      draggingIdx = -1;
+    }
+
+    canvas.addEventListener("mousedown", onDown);
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    canvas.addEventListener("touchstart", onDown, { passive: false });
+    window.addEventListener("touchmove", onMove, { passive: false });
+    window.addEventListener("touchend", onUp);
+
+    hullCheck.addEventListener("change", draw);
+    lockCheck.addEventListener("change", function () {
+      if (lockCheck.checked) activeIdx = 3;
+      draw();
+    });
+    resetBtn.addEventListener("click", function () {
+      pts = defaultPts.map(function (p) { return { x: p.x, y: p.y }; });
+      activeIdx = 3;
+      draw();
+    });
+
+    draw();
+    return draw;
+  }
+
+  function bootAllLabs() {
+    var redraws = [initLab1(), initLab2(), initLab3()].filter(Boolean);
+    // Re-render canvases automatically when Quarto light/dark mode toggles
+    var observer = new MutationObserver(function () {
+      redraws.forEach(function (fn) { fn(); });
+    });
+    observer.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bootAllLabs);
+  } else {
+    bootAllLabs();
+  }
+})();
+</script>
+```
