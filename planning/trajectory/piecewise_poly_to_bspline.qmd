@@ -65,7 +65,7 @@ $$ {#eq-piecewise}
 
 ::: {.callout-important title="IMPORTANT：首尾边界条件为什么是 4 个而不是 6 个？"}
 - **经典三次样条插值（精确唯一解）**：首尾给定位置（2 个）后，只能从“首尾速度”或“首尾加速度”中二选一（2 个），合计 4 个边界条件。此时方程数 $= 4K =$ 未知数，三对角线性方程组存在精确唯一解。
-- **Fast-Planner 初始化（超定最小二乘）**：无人机起点和终点往往同时指定位置、速度、加速度，共 6 个边界条件。此时总方程数为 $4K + 2$ 个（在 B 样条里对应 $K + 5$ 个方程解 $K + 3$ 个控制点），比未知数多出 2 个，属于超定方程组，因此 Fast-Planner 第一步采用最小二乘（QR 分解）做近似拟合。
+- **Fast-Planner 初始化（超定最小二乘）**：无人机起点和终点往往同时指定位置、速度、加速度，共 6 个边界条件。此时总方程数为 $4K + 2$ 个，比未知数多出 2 个，属于超定方程组，因此 Fast-Planner 第一步采用最小二乘（QR 分解）做近似拟合。
 :::
 
 ### 场景 B：轨迹避障优化（释放内部过点约束，暴露 $K + 3$ 个自由度）
@@ -79,7 +79,7 @@ $$
 $$ {#eq-dof}
 
 - **关键的线性代数认知**：这剩下的 $K + 3$ 个自由度并不特指原来 $4K$ 个系数中的某一个子集！从几何上看，原本 $4K$ 个系数张成一个 $4K$ 维大空间，而 $3(K - 1)$ 个齐次线性连续性方程在其中切出了一个 $K + 3$ 维的函数子空间（所有满足 $K$ 段、$C^2$ 连续的三次曲线构成的集合）。
-- **工程验证**：若在优化时把起终点的位置、速度、加速度全部锁死（6 个边界条件），剩下能真正用来自由避障与拉直轨迹的自由度为 $(K + 3) - 6 = K - 3$，恰好对应 Fast-Planner 锁死 B 样条首尾各 3 个控制点、仅优化中间 $K - 3$ 个控制点的做法（可在后文的交互实验 3 中亲手验证）。
+- **起终点锁死后的净自由度**：若在优化时为了与无人机当前状态和目标状态无缝衔接，把起点和终点的位置、速度、加速度全部锁死（共 6 个边界条件），则整条轨迹真正可用于自由避障与拉直的净自由度为 $(K + 3) - 6 = K - 3$。
 
 ---
 
@@ -97,7 +97,7 @@ $$ {#eq-dof}
 迭代几十次就要反复“飘出去 → 解方程拉回来”，既拖慢计算，又容易在约束面附近来回抖动。
 :::
 
-**破局思路**：既然所有满足连续性的合法曲线构成一个 $K + 3$ 维函数子空间（见 @eq-dof），我们就通过显式构造的方式，先把 $3(K - 1)$ 个连续性约束代入并永久“吃掉”，由此生成出这个合法子空间的 $K + 3$ 个基函数（基底）。由于每个基函数天生落在合法子空间内，它们的任意线性组合都会自动满足连续性，从而把 $K + 3$ 个独立自由度完全无约束地暴露出来。
+**破局思路**：既然所有满足连续性的合法曲线构成一个 $K + 3$ 维函数子空间（见 @eq-dof），我们就通过显式构造的方式，先把 $3(K - 1)$ 个连续性约束代入并永久“吃掉”，由此生成出这个合法子空间的 $K + 3$ 个基函数（基底）。由于每个基函数天生落在合法子空间内，它们的任意线性组合都会自动满足连续性。
 
 ### 1. 五步手推：2 段三次曲线如何 $C^2$ 拼接？
 
@@ -171,8 +171,8 @@ $$ {#eq-trunc-std}
 
 1. **右侧永不归零——优化与数值计算的灾难**：
    - **无局部性（强耦合）**：例如一条 10 秒轨迹，在 $t_2 = 2$ 处把 $w_2$ 仅调大 0.1，到了第 10 秒时偏移量会暴涨至 $0.1 \times (10 - 2)^3 = 51.2$ 米！改前面一点，后面整条轨迹全被甩飞。
-   - **矩阵病态**：时间越往后 $(t - t_k)^3$ 数值越大，计算机必须靠极大正负数相减来凑出几米的位置，条件数爆炸、浮点误差极易引发震荡。
-2. **系数缺乏空间几何直觉**：$w_k$ 只是 Jerk 跳变量，与空间位置无关，没有凸包性，无法直接通过约束系数实现避障和速度 / 加速度限幅。
+   - **矩阵病态**：时间越往后 $(t - t_k)^3$ 数值越大，计算机必须靠极大正负数相减来凑出几米的位置，条件数[^cond-num]爆炸、浮点误差极易引发震荡。
+2. **系数缺乏空间几何直觉**：$w_k$ 只是 Jerk 跳变量，与空间位置无关，没有凸包性[^convex-hull]，无法直接通过约束系数实现避障和速度 / 加速度限幅。
 
 ```{=html}
 <div class="interactive-lab" id="lab-trunc-tail">
@@ -193,7 +193,7 @@ $$ {#eq-trunc-std}
       <input type="range" id="lab1-t" min="0" max="10" step="0.1" value="10.0">
     </label>
     <label>
-      <input type="checkbox" id="lab1-show-bspline" checked> 叠加对比：局部 B 样条基（振幅 ×20 显示）
+      <input type="checkbox" id="lab1-show-bspline" checked> 叠加对比：局部 B 样条基（振幅 ×200 放大示意）
     </label>
     <button type="button" class="lab-btn" id="lab1-reset">重置</button>
   </div>
@@ -208,7 +208,21 @@ $$ {#eq-trunc-std}
 
 ## 四、从截断幂基自然过渡到 B 样条基
 
-既然截断幂基的根源问题是“右侧不归零”，我们的核心想法就是：**利用旧零件（截断幂函数）做线性组合，让它们在最右边互相抵消归零，从而造出一套“只在局部小区间非零”的新基底！**
+### 一套优秀的新基底应该长什么样？
+
+如上文所述，虽然标准截断幂基已经是完备的（覆盖全部 $K + 3$ 个自由度），但存在严重的工程缺陷。因此我们需要做一次**换基**——用标准截断幂基做线性组合，拼出一套更理想的新基底。
+
+从单段曲线的本质自由度出发，一套**优秀的新基底**应当长成下面这样：
+
+1. **极简局部支撑：每一段上恰好只有 4 个基函数激活（其余全为 0）**
+   - 在标准截断幂基中，整条轨迹由 $K + 3$ 个基函数线性组合表示（超出当前段右侧的截断项尚未激活、为 0）。但随着段数推进，第 $k$ 段上激活的基函数会一路累加到 $k + 3$ 个，走到最后一段时全部 $K + 3$ 个基函数同时处于激活状态。
+   - **然而，单就任意一段 3 次曲线而言，它线性无关的自由度其实只有 4！** 多出来的激活项在当前段上高度冗余且线性相关，这正是甩尾强耦合与矩阵病态的根源。
+   - 因此，最理想的新基底应当把局部激活数压到理论下限：**在任意一段上，不多不少恰好只有 4 个线性无关的基函数非零**，更早的基函数在进入这一段之前全部归零退场。
+   - 对应的形状一目了然：用 $K + 3$ 个基函数覆盖 $K$ 段、且每段恰好重叠 4 个 $\Rightarrow$ **每个基函数只跨越连续的 4 个时间段，两端彻底归零，像一排错开排班的“局部小山包”**（修改 1 个系数最多只影响局部 4 段；系数矩阵每行至多 4 个非零元，天然是良态稀疏带状矩阵）。
+2. **无缝继承 $C^2$ 连续性**：只要每个“小山包”由原本 $C^2$ 连续的截断幂基线性组合而成，新基底就自动保持处处 $C^2$ 连续，无需额外拼接约束。
+3. **非负且总和恒为 1（凸组合权重）**：若进一步让当前段上激活的 4 个小山包处处非负（$\ge 0$）且总和恒等于 1，该段曲线就成为对应 4 个系数的**加权平均（重心）**——系数由此摆脱抽象的 Jerk 跳变量身份，变成直观的空间坐标点并天然附赠凸包性。
+
+明确了这套“理想画像”后，下面的构造路线就水到渠成：**先通过线性抵消造出只占 4 格的局部 $C^2$ 小山包（第 1～2 节）→ 铺满有效区间凑齐全部 $K + 3$ 个基函数（第 3 节）→ 归一化实现非负且和为 1（第 4 节）。**
 
 ### 1. 热身：1 次折线的抵消（3 个节点 $\rightarrow$ 局部三角形）
 
@@ -228,8 +242,14 @@ $$
 M_0(t) = a_0(t - 0)_+^3 + a_1(t - 1)_+^3 + a_2(t - 2)_+^3 + a_3(t - 3)_+^3 + a_4(t - 4)_+^3
 $$
 
-::: {.callout-note title="NOTE"}
-**为什么构造单个小山包时不能包含全局多项式 $1, t, t^2, t^3$？**因为当 $t < 0$ 时，所有截断项 $(t - k)_+^3$ 均为 0。若强行加上 $c_0 + c_1 t + c_2 t^2 + c_3 t^3$，为了满足左侧 $t < 0$ 时恒等于 0，必然被迫令 $c_0 = c_1 = c_2 = c_3 = 0$。
+::: {.callout-note title="NOTE：为什么小山包里没有全局多项式 $1, t, t^2, t^3$？"}
+这**不是人为刻意舍弃的，而是由“左侧 $t < 0$ 必须恒等于 0”的局部性要求自动解出来的必然结果**。即便一开始把全局项与截断项一视同仁全写进去：
+
+$$
+M_0(t) = c_0 + c_1 t + c_2 t^2 + c_3 t^3 + \sum_{k=0}^{4} a_k (t - k)_+^3
+$$
+
+代入 $t < 0$ 恒等于 0 时，由于此时所有截断项 $(t - k)_+^3$ 均未启动（全为 0），就只剩下 $c_0 + c_1 t + c_2 t^2 + c_3 t^3 \equiv 0$，从而自动逼出 $c_0 = c_1 = c_2 = c_3 = 0$。它与下面从 $t \ge 4$ 自动解出 $(1, -4, 6, -4, 1)$ 完全对称。
 :::
 
 现在检查右侧 $t \ge 4$：5 项全部启动，按 $(t - k)^3 = t^3 - 3kt^2 + 3k^2 t - k^3$ 展开并合并同类项：
@@ -284,9 +304,7 @@ $$
 关于“为何忽略了更左侧的全局多项式”与有效定义域的本质：在 $t < t_0$ 的辅助区间里，这套全截断基中处于激活状态的截断项不足 4 项，撑不满 4 维三次多项式空间（因此无法表示任意曲线）；但只要把定义域裁剪在有效区间 $[t_0, t_K]$ 内，提前打开的这 4 项就已完全占满全局三次多项式的 4 个维度。
 :::
 
-**从全截断形式自然过渡到局部小山包**：在上面的全截断形式中，因为每个截断幂函数在右侧永不归零，当轨迹走到最后一段 $[t_{K-1}, t_K]$ 时，前面所有的 $K + 3$ 项全都处于激活状态，彼此线性相关、强耦合在一起。然而对于单段三次多项式区间 $[t_{K-1}, t_K]$ 而言，它本质上只需要 4 个线性无关的基函数即可完整表示——如果能把更早的项全部抵消归零，让每一段上都恰好只剩下 4 个线性无关的局部基，就是最理想的状态。
-
-这正好对应我们前面构造出的**局部小山包 $M_i(t)$**：由于每个小山包只跨越 4 个区间（5 个节点），更早起步的小山包在进入 $[t_{K-1}, t_K]$ 之前就已经归零，因此该段上恰好只剩 $M_{K-4}, M_{K-3}, M_{K-2}, M_{K-1}$ 这 4 个小山包处于激活状态。
+**验证局部 4 基激活**：正如本章开头所期望的，换成只跨越 4 个区间（5 个节点）的**局部小山包 $M_i(t)$** 后，更早起步的小山包在进入最后一段 $[t_{K-1}, t_K]$ 之前就已经彻底归零，因此该段上恰好只剩 $M_{K-4}, M_{K-3}, M_{K-2}, M_{K-1}$ 这 4 个小山包处于激活状态，摆脱了全截断形式中 $K + 3$ 项全部耦合的冗余。下面严格证明这 4 个小山包在当前段上确实线性无关：
 
 :::: {.proof-box}
 ::: {.proof-box-title}
@@ -342,6 +360,14 @@ $$ {#eq-bspline-curve}
 
 由于任意时刻的位移 $p(t)$ 都是相邻 4 个新系数 $Q_i$ 的加权平均（凸组合），因此展开系数 $Q_i$ 自动获得了空间坐标量纲与直观几何意义，由此正式被称为**控制点（Control Points）**，并天然附赠了凸包性与局部修改能力。
 
+::: {.callout-tip title="物理直觉：为什么加权平均会自动送出“凸包性”？"}
+- **橡皮筋画面**：把相邻的 4 个控制点 $Q_s, Q_{s+1}, Q_{s+2}, Q_{s+3}$ 想象成木板上的 4 颗钉子，套上一根橡皮筋松手后箍紧围成的最小凸多边形（3D 空间下为凸多面体），就是这 4 个点的**凸包**。
+- **物理重心原理**：由于 $B_i(t) \ge 0$ 且 $\sum B_i(t) \equiv 1$，式 (@eq-bspline-curve) 本质上是给 4 颗钉子分别赋予总和为 1 的质量，而 $p(t)$ 正是它们的**质心（加权平均）**——几个质点的重心在物理上绝不可能掉出橡皮筋之外，因此整段连续轨迹必然 100% 被锁在凸包内部。
+- **无人机规划的两大工程红利**：
+  1. **连续避障无需密集采点**：只要把相邻 4 个控制点放入不含障碍物的安全凸区域，它们的凸包也必然全在安全区内，从而保证整段连续轨迹（无穷多个时刻 $t$）绝对不碰墙；
+  2. **速度 / 加速度全程不超限**：B 样条求导后依然满足凸包性，只要速度与加速度控制点都不超上限，整条连续轨迹在任意时刻 $t$ 都绝不会超速或超加速度。
+:::
+
 ```{=html}
 <div class="interactive-lab" id="lab-basis-unity">
   <div class="lab-header">
@@ -368,23 +394,30 @@ $$ {#eq-bspline-curve}
 
 <div class="interactive-lab" id="lab-control-points">
   <div class="lab-header">
-    <p class="lab-title">交互实验 3：拖拽 2D 均匀 3 次 B 样条控制点（局部性、凸包与 Fast-Planner 锁边验证）</p>
+    <p class="lab-title">交互实验 3：2D 均匀 3 次 B 样条（加权重心、凸包、局部性与锁边验证）</p>
     <span class="lab-badge">Interactive Lab</span>
   </div>
   <p class="lab-desc">
-    共 K = 4 段轨迹（4 种颜色区分），对应 K + 3 = 7 个控制点 Q₀ ~ Q₆。用鼠标/手指拖动任意控制点：观察只影响最多 4 段曲线的局部性，以及每段轨迹严格落入其 4 个控制点构成的凸包（半透明多边形）之内。
+    共 K = 4 段轨迹（4 种颜色区分），对应 K + 3 = 7 个控制点 Q₀ ~ Q₆。拖动任意控制点可观察最多只影响 4 段曲线的局部性；滑动时间探针 t，可直观看到曲线点 p(t) 正是当前 4 个激活控制点的“加权重心”（连线粗细代表权重大小），且永远被锁在对应的半透明凸包多边形之内。
   </p>
   <div class="lab-controls">
     <label>
-      <input type="checkbox" id="lab3-show-hull" checked> 显示当前激活段凸包（Convex Hull）
+      时间探针 t = <strong id="lab3-t-val">1.65</strong>
+      <input type="range" id="lab3-t" min="0" max="4" step="0.02" value="1.65">
+    </label>
+    <label>
+      <input type="checkbox" id="lab3-show-weights" checked> 显示 p(t) 加权重心连线
+    </label>
+    <label>
+      <input type="checkbox" id="lab3-show-hull" checked> 显示当前段凸包（Convex Hull）
     </label>
     <label>
       <input type="checkbox" id="lab3-lock-ends"> 模拟 Fast-Planner 锁死首尾各 3 点（仅余 K − 3 = 1 个自由点 Q₃）
     </label>
-    <button type="button" class="lab-btn" id="lab3-reset">重置控制点</button>
+    <button type="button" class="lab-btn" id="lab3-reset">重置</button>
   </div>
   <div class="lab-canvas-wrap">
-    <canvas id="lab3-canvas" width="760" height="340"></canvas>
+    <canvas id="lab3-canvas" width="760" height="360"></canvas>
   </div>
   <div class="lab-readout" id="lab3-readout"></div>
 </div>
@@ -480,6 +513,10 @@ print("3) 基函数个数:", len(starts), "(K + 3)")
 print("   非负性检查 min(B_i):", B_vals.min())
 print("   单位分解最大误差 max|sum(B_i) - 1|:", np.max(np.abs(B_vals.sum(axis=0) - 1.0)))
 ```
+
+[^cond-num]: **条件数（Condition Number）**记作 $\kappa(A) = \sigma_{\max}(A) / \sigma_{\min}(A)$（矩阵最大奇异值与最小奇异值之比），衡量求解线性方程组 $Ax = b$ 时输入微扰被放大的最大倍数：$\|\Delta x\|/\|x\| \le \kappa(A)\,\|\Delta b\|/\|b\|$。几何上可类比“两条直线求交点”：两线垂直时 $\kappa \approx 1$（良态，输入微调则交点微调）；两线近乎平行时 $\kappa$ 极大（病态，输入抖动 1 毫米交点可能偏移数公里）。双精度浮点数约有 16 位有效数字，当截断幂基矩阵的 $\kappa(A)$ 随段数 $K$ 飙升至 $10^{12} \sim 10^{16}$ 时，微小浮点舍入误差就会被急剧放大，导致求解失真或震荡。
+
+[^convex-hull]: **凸包（Convex Hull）**可形象理解为“用一根橡皮筋把一组空间点箍紧后围成的最小凸多边形（3D 空间中为凸多面体）”。若整段连续曲线始终落在对应系数点围成的凸包内部，则称该表示具有**凸包性**（详见第四章第 4 节的物理重心解释与交互实验 3）。
 
 ```{=html}
 <script>
@@ -837,25 +874,28 @@ print("   单位分解最大误差 max|sum(B_i) - 1|:", np.max(np.abs(B_vals.sum
   }
 
   // ==========================================================
-  // LAB 3: 2D Interactive Cubic B-Spline Control Points & Hull
+  // LAB 3: 2D Interactive Cubic B-Spline Control Points, Centroid & Hull
   // ==========================================================
   function initLab3() {
     var canvas = document.getElementById("lab3-canvas");
     if (!canvas) return;
     var ctx = canvas.getContext("2d");
+    var tSlider = document.getElementById("lab3-t");
+    var tVal = document.getElementById("lab3-t-val");
+    var weightCheck = document.getElementById("lab3-show-weights");
     var hullCheck = document.getElementById("lab3-show-hull");
     var lockCheck = document.getElementById("lab3-lock-ends");
     var resetBtn = document.getElementById("lab3-reset");
     var readout = document.getElementById("lab3-readout");
 
     var defaultPts = [
-      { x: 75,  y: 255 },
+      { x: 75,  y: 265 },
       { x: 160, y: 115 },
       { x: 270, y: 80  },
-      { x: 380, y: 245 },
-      { x: 495, y: 265 },
+      { x: 380, y: 255 },
+      { x: 495, y: 275 },
       { x: 605, y: 120 },
-      { x: 690, y: 195 }
+      { x: 690, y: 200 }
     ];
     var pts = defaultPts.map(function (p) { return { x: p.x, y: p.y }; });
     var draggingIdx = -1;
@@ -889,17 +929,23 @@ print("   单位分解最大误差 max|sum(B_i) - 1|:", np.max(np.abs(B_vals.sum
       return lower.concat(upper);
     }
 
+    function evalWeights(u) {
+      var u2 = u * u, u3 = u2 * u;
+      return [
+        Math.pow(1 - u, 3) / 6,
+        (3 * u3 - 6 * u2 + 4) / 6,
+        (-3 * u3 + 3 * u2 + 3 * u + 1) / 6,
+        u3 / 6
+      ];
+    }
+
     // Uniform cubic B-spline segment s in [0, 3], u in [0, 1] using Q_s..Q_{s+3}
     function evalSeg(s, u) {
-      var u2 = u * u, u3 = u2 * u;
-      var b0 = Math.pow(1 - u, 3) / 6;
-      var b1 = (3 * u3 - 6 * u2 + 4) / 6;
-      var b2 = (-3 * u3 + 3 * u2 + 3 * u + 1) / 6;
-      var b3 = u3 / 6;
+      var w = evalWeights(u);
       var p0 = pts[s], p1 = pts[s + 1], p2 = pts[s + 2], p3 = pts[s + 3];
       return {
-        x: b0 * p0.x + b1 * p1.x + b2 * p2.x + b3 * p3.x,
-        y: b0 * p0.y + b1 * p1.y + b2 * p2.y + b3 * p3.y
+        x: w[0] * p0.x + w[1] * p1.x + w[2] * p2.x + w[3] * p3.x,
+        y: w[0] * p0.y + w[1] * p1.y + w[2] * p2.y + w[3] * p3.y
       };
     }
 
@@ -910,6 +956,12 @@ print("   单位分解最大误差 max|sum(B_i) - 1|:", np.max(np.abs(B_vals.sum
     function draw() {
       var C = themeColors();
       var W = canvas.width, H = canvas.height;
+      var tProbe = parseFloat(tSlider.value);
+      tVal.textContent = tProbe.toFixed(2);
+      var probeSeg = tProbe >= 4 ? 3 : Math.floor(tProbe);
+      var probeU = tProbe - probeSeg;
+      var probeW = evalWeights(probeU);
+      var probePt = evalSeg(probeSeg, probeU);
 
       ctx.fillStyle = C.bg;
       ctx.fillRect(0, 0, W, H);
@@ -924,9 +976,10 @@ print("   单位分解最大误差 max|sum(B_i) - 1|:", np.max(np.abs(B_vals.sum
         ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
       }
 
-      // Draw convex hulls for segments affected by activeIdx (or all 4 lightly)
+      // Draw convex hulls (highlight probe segment hull and/or active control point hulls)
       if (hullCheck.checked) {
         for (var s = 0; s < 4; s++) {
+          var isProbeSeg = weightCheck.checked && s === probeSeg;
           var affected = activeIdx >= s && activeIdx <= s + 3;
           var hull = convexHull([pts[s], pts[s + 1], pts[s + 2], pts[s + 3]]);
           if (hull.length >= 3) {
@@ -935,12 +988,12 @@ print("   单位分解最大误差 max|sum(B_i) - 1|:", np.max(np.abs(B_vals.sum
             for (var h = 1; h < hull.length; h++) ctx.lineTo(hull[h].x, hull[h].y);
             ctx.closePath();
             ctx.fillStyle = segColors[s];
-            ctx.globalAlpha = affected ? 0.10 : 0.03;
+            ctx.globalAlpha = isProbeSeg ? 0.16 : (affected ? 0.06 : 0.025);
             ctx.fill();
             ctx.strokeStyle = segColors[s];
-            ctx.globalAlpha = affected ? 0.45 : 0.14;
-            ctx.lineWidth = 1.2;
-            ctx.setLineDash([4, 4]);
+            ctx.globalAlpha = isProbeSeg ? 0.72 : (affected ? 0.30 : 0.12);
+            ctx.lineWidth = isProbeSeg ? 1.8 : 1.1;
+            ctx.setLineDash([5, 4]);
             ctx.stroke();
             ctx.setLineDash([]);
             ctx.globalAlpha = 1.0;
@@ -950,7 +1003,7 @@ print("   单位分解最大误差 max|sum(B_i) - 1|:", np.max(np.abs(B_vals.sum
 
       // Control polygon
       ctx.strokeStyle = C.axis;
-      ctx.lineWidth = 1.3;
+      ctx.lineWidth = 1.2;
       ctx.setLineDash([5, 5]);
       ctx.beginPath();
       ctx.moveTo(pts[0].x, pts[0].y);
@@ -964,7 +1017,7 @@ print("   单位分解最大误差 max|sum(B_i) - 1|:", np.max(np.abs(B_vals.sum
         var isAff = activeIdx >= seg && activeIdx <= seg + 3;
         if (isAff) affectedSegs.push("段 " + (seg + 1));
         ctx.strokeStyle = segColors[seg];
-        ctx.lineWidth = isAff ? 4.0 : 2.6;
+        ctx.lineWidth = (weightCheck.checked && seg === probeSeg) ? 4.4 : (isAff ? 3.6 : 2.4);
         ctx.beginPath();
         for (var step = 0; step <= 48; step++) {
           var p = evalSeg(seg, step / 48);
@@ -992,10 +1045,74 @@ print("   单位分解最大误差 max|sum(B_i) - 1|:", np.max(np.abs(B_vals.sum
       ctx.fill();
       ctx.stroke();
 
+      // Draw weighted-centroid pull lines from Q_{probeSeg}..Q_{probeSeg+3} to p(t)
+      if (weightCheck.checked) {
+        var pColor = segColors[probeSeg];
+        for (var wi = 0; wi < 4; wi++) {
+          var qPt = pts[probeSeg + wi];
+          var wVal = probeW[wi];
+          ctx.save();
+          ctx.strokeStyle = pColor;
+          ctx.globalAlpha = 0.22 + wVal * 0.72;
+          ctx.lineWidth = 1.2 + wVal * 6.5;
+          ctx.beginPath();
+          ctx.moveTo(qPt.x, qPt.y);
+          ctx.lineTo(probePt.x, probePt.y);
+          ctx.stroke();
+          ctx.restore();
+
+          if (wVal >= 0.015) {
+            var lx = qPt.x + (probePt.x - qPt.x) * 0.42;
+            var ly = qPt.y + (probePt.y - qPt.y) * 0.42;
+            var labelText = wVal.toFixed(2);
+            ctx.font = "bold 11px -apple-system, sans-serif";
+            var tw = ctx.measureText(labelText).width;
+            ctx.fillStyle = C.bg;
+            ctx.globalAlpha = 0.88;
+            ctx.fillRect(lx - tw / 2 - 4, ly - 8, tw + 8, 16);
+            ctx.globalAlpha = 1.0;
+            ctx.fillStyle = pColor;
+            ctx.textAlign = "center";
+            ctx.fillText(labelText, lx, ly + 4);
+          }
+        }
+
+        // Glow ring + centroid marker p(t)
+        ctx.beginPath();
+        ctx.arc(probePt.x, probePt.y, 10, 0, Math.PI * 2);
+        ctx.fillStyle = pColor;
+        ctx.globalAlpha = 0.22;
+        ctx.fill();
+        ctx.globalAlpha = 1.0;
+
+        ctx.beginPath();
+        ctx.arc(probePt.x, probePt.y, 6, 0, Math.PI * 2);
+        ctx.fillStyle = pColor;
+        ctx.fill();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = C.text;
+        ctx.font = "bold 12px -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("p(" + tProbe.toFixed(2) + ")", probePt.x, probePt.y - 14);
+      }
+
       // Draw control points
       pts.forEach(function (pt, idx) {
         var locked = isLocked(idx);
         var isSel = idx === activeIdx;
+        var inProbe = weightCheck.checked && idx >= probeSeg && idx <= probeSeg + 3;
+        if (inProbe) {
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 12.5, 0, Math.PI * 2);
+          ctx.strokeStyle = segColors[probeSeg];
+          ctx.lineWidth = 1.8;
+          ctx.globalAlpha = 0.65;
+          ctx.stroke();
+          ctx.globalAlpha = 1.0;
+        }
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, isSel ? 9 : 7.5, 0, Math.PI * 2);
         ctx.fillStyle = locked ? C.muted : (isSel ? "#2563a6" : "#1b365d");
@@ -1007,12 +1124,17 @@ print("   单位分解最大误差 max|sum(B_i) - 1|:", np.max(np.abs(B_vals.sum
         ctx.fillStyle = C.text;
         ctx.font = "bold 12px -apple-system, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText("Q" + idx + (locked ? "🔒" : ""), pt.x, pt.y - 13);
+        ctx.fillText("Q" + idx + (locked ? "🔒" : ""), pt.x, pt.y - 15);
       });
 
+      var wSum = probeW[0] + probeW[1] + probeW[2] + probeW[3];
+      var weightExpr = probeW.map(function (w, idx) {
+        return "<strong>" + w.toFixed(3) + "</strong>·Q" + (probeSeg + idx);
+      }).join(" + ");
+
       readout.innerHTML =
-        "<span>当前选中控制点：<strong>Q" + activeIdx + "</strong>（" + (isLocked(activeIdx) ? "已锁死" : "可拖动") + "）</span>" +
-        "<span>受 Q" + activeIdx + " 影响的局部轨迹段：<strong>" + affectedSegs.join("、") + "</strong>（共 " + affectedSegs.length + " / 4 段）</span>";
+        "<span>当前选中：<strong>Q" + activeIdx + "</strong>（" + (isLocked(activeIdx) ? "已锁死" : "可拖动") + "，影响 <strong>" + affectedSegs.join("、") + "</strong>）</span>" +
+        "<span style='flex-basis:100%'>加权重心（第 " + (probeSeg + 1) + " 段，t = " + tProbe.toFixed(2) + "）：p(t) = " + weightExpr + "（权重和 = <strong>" + wSum.toFixed(4) + "</strong>）</span>";
     }
 
     function getPos(evt) {
@@ -1061,6 +1183,8 @@ print("   单位分解最大误差 max|sum(B_i) - 1|:", np.max(np.abs(B_vals.sum
     window.addEventListener("touchmove", onMove, { passive: false });
     window.addEventListener("touchend", onUp);
 
+    tSlider.addEventListener("input", draw);
+    weightCheck.addEventListener("change", draw);
     hullCheck.addEventListener("change", draw);
     lockCheck.addEventListener("change", function () {
       if (lockCheck.checked) activeIdx = 3;
@@ -1069,6 +1193,9 @@ print("   单位分解最大误差 max|sum(B_i) - 1|:", np.max(np.abs(B_vals.sum
     resetBtn.addEventListener("click", function () {
       pts = defaultPts.map(function (p) { return { x: p.x, y: p.y }; });
       activeIdx = 3;
+      tSlider.value = "1.65";
+      weightCheck.checked = true;
+      hullCheck.checked = true;
       draw();
     });
 

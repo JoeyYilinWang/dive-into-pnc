@@ -33,6 +33,7 @@ format:
       light: cosmo
       dark: darkly
     css: styles/custom.css
+    include-after-body: styles/sidebar-toggle.html
     toc: true
     toc-depth: 3
     toc-title: "本页目录"

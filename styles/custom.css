@@ -118,6 +118,61 @@ div.callout {
   margin: 1.25rem 0;
 }
 
+/* Footnotes & hover popover typography */
+a.footnote-ref {
+  color: var(--pnc-blue);
+  text-decoration: none;
+  font-weight: 600;
+  padding: 0 1px;
+}
+
+a.footnote-ref:hover {
+  text-decoration: underline;
+}
+
+section.footnotes,
+#footnotes.footnotes {
+  margin-top: 2.5rem;
+  font-family: "Georgia", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC",
+    "STSong", "SimSun", serif;
+  font-size: 0.84rem;
+  line-height: 1.72;
+  color: var(--pnc-muted);
+}
+
+section.footnotes hr {
+  border-color: var(--pnc-border);
+  margin-bottom: 1rem;
+}
+
+section.footnotes ol {
+  padding-left: 1.35rem;
+}
+
+section.footnotes li p {
+  margin-bottom: 0.45rem;
+}
+
+section.footnotes strong {
+  color: var(--pnc-navy);
+  font-weight: 600;
+}
+
+section.footnotes .katex {
+  font-size: 0.98em;
+}
+
+.tippy-box .tippy-content {
+  font-family: "Georgia", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC",
+    "STSong", "SimSun", serif;
+  font-size: 0.83rem;
+  line-height: 1.68;
+}
+
+.tippy-box .tippy-content p:last-child {
+  margin-bottom: 0;
+}
+
 .proof-box-title {
   font-weight: 700;
   color: var(--pnc-navy);
@@ -314,4 +369,161 @@ body.quarto-dark .lab-canvas-wrap {
 .status-wip {
   background: #e0f2fe;
   color: #075985;
+}
+
+/* ============================================================
+   Collapsible Left & Right Sidebars (Desktop & Tablet)
+   ============================================================ */
+
+.pnc-edge-toggle {
+  position: fixed;
+  top: 46%;
+  transform: translateY(-50%);
+  z-index: 1030;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 54px;
+  padding: 0;
+  background: var(--pnc-card-bg);
+  color: var(--pnc-muted);
+  border: 1px solid var(--pnc-border);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+  cursor: pointer;
+  opacity: 0.78;
+  transition: width 0.16s ease, opacity 0.16s ease, background-color 0.16s ease,
+    color 0.16s ease, border-color 0.16s ease;
+}
+
+.pnc-edge-toggle:hover,
+.pnc-edge-toggle:focus-visible {
+  width: 30px;
+  opacity: 1;
+  background: var(--pnc-blue-soft);
+  color: var(--pnc-blue);
+  border-color: var(--pnc-blue);
+  outline: none;
+}
+
+.pnc-edge-toggle.is-collapsed {
+  opacity: 0.92;
+  color: var(--pnc-navy);
+}
+
+.pnc-edge-toggle-left {
+  left: 0;
+  border-left: none;
+  border-radius: 0 8px 8px 0;
+}
+
+.pnc-edge-toggle-right {
+  right: 0;
+  border-right: none;
+  border-radius: 8px 0 0 8px;
+}
+
+/* Desktop (>= 992px): both left & right sidebars can toggle independently */
+@media (min-width: 992px) {
+  .pnc-edge-toggle-left,
+  .pnc-edge-toggle-right {
+    display: inline-flex;
+  }
+
+  body.pnc-hide-left #quarto-sidebar {
+    display: none !important;
+  }
+
+  body.pnc-hide-right #quarto-margin-sidebar {
+    display: none !important;
+  }
+
+  /* Left hidden only: collapse left sidebar tracks & widen center column */
+  body.floating.pnc-hide-left:not(.pnc-hide-right) .page-columns {
+    grid-template-columns:
+      [screen-start] 1.5em
+      [screen-start-inset] 5fr
+      [page-start] 0px
+      [page-start-inset] 0px
+      [body-start-outset] 0px
+      [body-start] 1.5em
+      [body-content-start] minmax(500px, calc(920px - 3em))
+      [body-content-end] 1.5em
+      [body-end] minmax(25px, 50px)
+      [body-end-outset] minmax(50px, 150px)
+      [page-end-inset] minmax(25px, 50px)
+      [page-end] 5fr
+      [screen-end-inset] 1.5em
+      [screen-end];
+  }
+
+  /* Right hidden only: collapse right TOC tracks & widen center column */
+  body.floating.pnc-hide-right:not(.pnc-hide-left) .page-columns {
+    grid-template-columns:
+      [screen-start] 1.5em
+      [screen-start-inset] 5fr
+      [page-start] minmax(25px, 50px)
+      [page-start-inset] minmax(50px, 150px)
+      [body-start-outset] minmax(25px, 50px)
+      [body-start] 1.5em
+      [body-content-start] minmax(500px, calc(920px - 3em))
+      [body-content-end] 1.5em
+      [body-end] 0px
+      [body-end-outset] 0px
+      [page-end-inset] 0px
+      [page-end] 5fr
+      [screen-end-inset] 1.5em
+      [screen-end];
+  }
+
+  /* Both sidebars hidden: centered wide reading view */
+  body.floating.pnc-hide-left.pnc-hide-right .page-columns {
+    grid-template-columns:
+      [screen-start] 1.5em
+      [screen-start-inset] 5fr
+      [page-start] 0px
+      [page-start-inset] 0px
+      [body-start-outset] 0px
+      [body-start] 1.5em
+      [body-content-start] minmax(500px, calc(1040px - 3em))
+      [body-content-end] 1.5em
+      [body-end] 0px
+      [body-end-outset] 0px
+      [page-end-inset] 0px
+      [page-end] 5fr
+      [screen-end-inset] 1.5em
+      [screen-end];
+  }
+}
+
+/* Tablet / side-pane width (768px - 991.98px): left uses Quarto's header drawer, right TOC can still toggle */
+@media (min-width: 768px) and (max-width: 991.98px) {
+  .pnc-edge-toggle-right {
+    display: inline-flex;
+  }
+
+  body.pnc-hide-right #quarto-margin-sidebar {
+    display: none !important;
+  }
+
+  body.floating.pnc-hide-right .page-columns {
+    grid-template-columns:
+      [screen-start] 1.5em
+      [screen-start-inset] 5fr
+      [page-start page-start-inset body-start-outset body-start] 1.5em
+      [body-content-start] minmax(0, calc(860px - 3em))
+      [body-content-end] 1.5em
+      [body-end] 0px
+      [body-end-outset] 0px
+      [page-end-inset] 0px
+      [page-end] 5fr
+      [screen-end-inset] 1.5em
+      [screen-end];
+  }
+}
+
+@media print {
+  .pnc-edge-toggle {
+    display: none !important;
+  }
 }

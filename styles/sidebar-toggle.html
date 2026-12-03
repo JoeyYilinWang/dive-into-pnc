@@ -1,0 +1,97 @@
+<script>
+(function () {
+  var LEFT_KEY = "pnc-hide-left-sidebar";
+  var RIGHT_KEY = "pnc-hide-right-sidebar";
+
+  function readFlag(key) {
+    try {
+      return window.localStorage.getItem(key) === "1";
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function writeFlag(key, hidden) {
+    try {
+      window.localStorage.setItem(key, hidden ? "1" : "0");
+    } catch (e) {
+      // Ignore storage errors in restricted environments
+    }
+  }
+
+  function chevronSvg(direction) {
+    var d = direction === "left" ? "M10 3L5 8l5 5" : "M6 3l5 5-5 5";
+    return (
+      '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" ' +
+      'stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
+      'stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="' + d + '"></path></svg>'
+    );
+  }
+
+  function setupToggle(opts) {
+    var target = document.getElementById(opts.targetId);
+    if (!target) return;
+
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = opts.btnId;
+    btn.className = "pnc-edge-toggle " + opts.sideClass;
+    document.body.appendChild(btn);
+
+    function applyState(hidden, persist) {
+      document.body.classList.toggle(opts.bodyClass, hidden);
+      var iconDir = opts.side === "left"
+        ? (hidden ? "right" : "left")
+        : (hidden ? "left" : "right");
+      var label = hidden ? opts.showLabel : opts.hideLabel;
+      btn.innerHTML = chevronSvg(iconDir);
+      btn.title = label;
+      btn.setAttribute("aria-label", label);
+      btn.setAttribute("aria-expanded", hidden ? "false" : "true");
+      btn.classList.toggle("is-collapsed", hidden);
+      if (persist) {
+        writeFlag(opts.storageKey, hidden);
+        window.dispatchEvent(new Event("resize"));
+      }
+    }
+
+    applyState(readFlag(opts.storageKey), false);
+
+    btn.addEventListener("click", function () {
+      var nextHidden = !document.body.classList.contains(opts.bodyClass);
+      applyState(nextHidden, true);
+    });
+  }
+
+  function init() {
+    setupToggle({
+      side: "left",
+      targetId: "quarto-sidebar",
+      btnId: "pnc-toggle-left",
+      sideClass: "pnc-edge-toggle-left",
+      bodyClass: "pnc-hide-left",
+      storageKey: LEFT_KEY,
+      hideLabel: "收起左侧导航栏",
+      showLabel: "展开左侧导航栏"
+    });
+
+    setupToggle({
+      side: "right",
+      targetId: "quarto-margin-sidebar",
+      btnId: "pnc-toggle-right",
+      sideClass: "pnc-edge-toggle-right",
+      bodyClass: "pnc-hide-right",
+      storageKey: RIGHT_KEY,
+      hideLabel: "收起右侧目录栏",
+      showLabel: "展开右侧目录栏"
+    });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();
+</script>
