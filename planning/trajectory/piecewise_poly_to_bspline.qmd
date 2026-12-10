@@ -790,7 +790,7 @@ $$
 
 1. **全程 $C^2$ 连续**：由 B 样条基函数自动保证，**无需写任何等式约束**；
 2. **起终点运动学状态精确衔接（6 个边界条件）**：起点 $p(0) = p_0,\; v(0) = (1.1, 0.2)\text{ m/s},\; a(0) = (0, 0)$；终点 $p(7\Delta t) = p_7,\; v(7\Delta t) = (1.1, 0.2)\text{ m/s},\; a(7\Delta t) = (0, 0)$；
-3. **动力学限幅**：任意连续时刻 $t \in [0, 7\Delta t]$ 满足 $\|v(t)\| \le v_{\max} = 2.0\text{ m/s}$、$\|a(t)\| \le a_{\max} = 2.0\text{ m/s}^2$；
+3. **动力学限幅**：任意连续时刻 $t \in [0, 7\Delta t]$ 满足速度 $\|v(t)\| \le v_{\max} = 2.0\text{ m/s}$、加速度 $\|a(t)\| \le a_{\max} = 2.0\text{ m/s}^2$、加加速度（Jerk）$\|j(t)\| \le j_{\max} = 3.0\text{ m/s}^3$；
 4. **安全避障与平滑**：整条曲线与两个障碍物保持正安全余量，且加速度 / Jerk 能量尽量小。
 
 ### 2. 阶段一：超定最小二乘初始化 + 边界控制点精确锁死
@@ -812,7 +812,7 @@ $$ {#eq-bspline-node-state}
   $$
   终点 $(Q_7, Q_8, Q_9)$ 同理完全由 $(p_7, v_7, a_7)$ 唯一确定并锁死！因此真正留给后端自由挪动的优化变量恰好只剩 **$K - 3 = 4$ 个中间控制点 $Q_3, Q_4, Q_5, Q_6$**。
 
-但直接飞这条初始化曲线会出大问题：因为紧贴 A* 急转折线，实测最大速度飙到了 **$2.51\text{ m/s} > 2.0$**，最大加速度飙到了 **$3.71\text{ m/s}^2 > 2.0$**，无人机执行器直接饱和！
+但直接飞这条初始化曲线会出大问题：因为紧贴 A* 急转折线，实测最大速度飙到了 **$2.51\text{ m/s} > 2.0$**，最大加速度飙到了 **$3.71\text{ m/s}^2 > 2.0$**，最大 Jerk 更是飙到了 **$7.39\text{ m/s}^3 > 3.0$**，无人机执行器直接饱和！
 
 ### 3. 阶段二：利用“等权差分 + 凸包性”做无约束优化
 
@@ -832,33 +832,35 @@ $$
    $$
    J_c = \sum_{i=3}^{6}\sum_{m=1}^{2} \max\!\bigl(0,\; (r_m + d_{\text{margin}}) - \|Q_i - o_m\|\bigr)^2
    $$
-3. **动力学可行性代价 $J_f$（导数控制点的凸包性）**：均匀 3 次 B 样条求导后，速度与加速度控制点全程服从统一等权差分：
+3. **动力学可行性代价 $J_f$（导数控制点的凸包性）**：均匀 3 次 B 样条求导后，速度、加速度、Jerk 控制点全程服从统一等权差分：
    $$
-   V_i = \frac{Q_{i+1} - Q_i}{\Delta t}, \qquad A_i = \frac{Q_{i+2} - 2Q_{i+1} + Q_i}{\Delta t^2}
+   V_i = \frac{Q_{i+1} - Q_i}{\Delta t}, \qquad
+   A_i = \frac{Q_{i+2} - 2Q_{i+1} + Q_i}{\Delta t^2}, \qquad
+   J_i = \frac{Q_{i+3} - 3Q_{i+2} + 3Q_{i+1} - Q_i}{\Delta t^3}
    $$
-   由凸包性可知，只要压住所有速度 / 加速度控制点满足 $\|V_i\| \le v_{\max}$ 且 $\|A_i\| \le a_{\max}$，整条连续曲线在**任意时刻 $t$** 就绝不会超速或超加速度，因此直接对超限的控制点加二次罚项：
+   （其中 3 次 B 样条的三阶导 Jerk 在每段 $[t_s, t_{s+1})$ 上正是**分段常数 $j(t) \equiv J_s$**——正好印证第一章表里“$C^2$ 连续时跳变推迟到三阶导 Jerk”！）。由凸包性可知，只要压住所有导数控制点满足 $\|V_i\| \le v_{\max}$、$\|A_i\| \le a_{\max}$、$\|J_i\| \le j_{\max}$，整条连续曲线在**任意时刻 $t$** 就绝不会超限，因此直接对超限的控制点加二次罚项：
    $$
-   J_f = \lambda_v \sum_{i=0}^{8} \max(0,\; \|V_i\| - v_{\max})^2 + \lambda_a \sum_{i=0}^{7} \max(0,\; \|A_i\| - a_{\max})^2
+   J_f = \lambda_v \sum_{i=0}^{8} \max(0,\; \|V_i\| - v_{\max})^2 + \lambda_a \sum_{i=0}^{7} \max(0,\; \|A_i\| - a_{\max})^2 + \lambda_j \sum_{i=0}^{6} \max(0,\; \|J_i\| - j_{\max})^2
    $$
 
-用简单的梯度下降迭代收敛后，对比优化前后的实测指标：
+用梯度下降迭代收敛后，对比优化前后的实测指标：
 
-| 方案对比（$\Delta t = 1.0\text{ s},\; v_{\max} = 2.0,\; a_{\max} = 2.0$） | $\max\|v(t)\|$ ($\text{m/s}$) | $\max\|a(t)\|$ ($\text{m/s}^2$) | 障碍物 1 / 2 最小净距 ($\text{m}$) | 结论 |
-| :--- | :---: | :---: | :---: | :--- |
-| 阶段一：A* 最小二乘初始化（未优化） | **2.51（超速）** | **3.71（超限）** | $+0.52$ / $+0.69$ | 动力学不可飞 |
-| 对照：只开平滑 + 动力学限幅（关闭避障 $J_c$） | $1.58$ | $0.29$ | **$-0.80$ / $-0.30$（撞墙）** | 直接穿入障碍物 |
-| **阶段二：完整 B 样条优化（$J_s + J_c + J_f$）** | **$1.98 \le 2.0$** | **$1.70 \le 2.0$** | **$+0.31$ / $+0.14$（安全）** | **全程 $C^2$ 且全部达标** |
+| 方案对比（$\Delta t = 1.0\text{ s},\; v_{\max} = 2.0,\; a_{\max} = 2.0,\; j_{\max} = 3.0$） | $\max\|v(t)\|$ | $\max\|a(t)\|$ | $\max\|j(t)\|$ | 障碍物 1 / 2 净距 ($\text{m}$) | 结论 |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| 阶段一：A* 最小二乘初始化（未优化） | **2.51（超限）** | **3.71（超限）** | **7.39（超限）** | $+0.52$ / $+0.69$ | 动力学不可飞 |
+| 对照：只开平滑 + 动力学限幅（关闭避障 $J_c$） | $1.58$ | $0.59$ | $1.03$ | **$-0.39$ / $-0.09$（撞墙）** | 直接穿入障碍物 |
+| **阶段二：完整 B 样条优化（$J_s + J_c + J_f$）** | **$1.77 \le 2.0$** | **$1.51 \le 2.0$** | **$2.68 \le 3.0$** | **$+0.27$ / $+0.26$（安全）** | **全程 $C^2$ 且全部达标** |
 
 ### 4. 实时交互演示：拖动障碍物与调节约束，观察 B 样条实时重规划
 
 ```{=html}
 <div class="interactive-lab" id="lab-astar-bspline">
   <div class="lab-header">
-    <p class="lab-title">交互实验 4：A* 离散航点 → 满足运动学与避障约束的 B 样条实时优化器</p>
+    <p class="lab-title">交互实验 4：A* 离散航点 → 满足运动学（v / a / Jerk）与避障约束的 B 样条实时优化器</p>
     <span class="lab-badge">Interactive Lab</span>
   </div>
   <p class="lab-desc">
-    灰虚线为前端 A* 搜出的 8 个离散航点（K = 7 段，10 个控制点 Q₀ ~ Q₉，首尾各 3 点锁死精确匹配起终点 p/v/a，仅优化中间 4 个自由点 Q₃ ~ Q₆）。你可以<strong>直接拖动两个红色圆形障碍物</strong>，或尝试<strong>取消勾选“开启避障代价”</strong>、<strong>调小 v_max / a_max / Δt</strong>（若 Δt 过短导致物理上必然超速，拉大 Δt 即 Fast-Planner 的时间重分配），下方实时监控速度与加速度曲线是否压在红线以内。
+    灰虚线为前端 A* 搜出的 8 个离散航点（K = 7 段，10 个控制点 Q₀ ~ Q₉，首尾各 3 点锁死精确匹配起终点 p/v/a，仅优化中间 4 个自由点 Q₃ ~ Q₆）。你可以<strong>直接拖动两个红色圆形障碍物</strong>，或尝试<strong>取消勾选“开启避障代价”</strong>、<strong>调节 v_max / a_max / j_max / Δt</strong>（若 Δt 过短导致物理上必然超限，拉大 Δt 即 Fast-Planner 的时间重分配），下方三联图实时监控速度、加速度（连续无跳变）与 Jerk（分段常数阶梯）是否全部压在红线以内。
   </p>
   <div class="lab-controls">
     <label>
@@ -870,6 +872,10 @@ $$
       <input type="range" id="lab4-amax" min="1.2" max="3.8" step="0.1" value="2.0">
     </label>
     <label>
+      Jerk 上限 j_max = <strong id="lab4-jmax-val">3.0</strong> m/s³
+      <input type="range" id="lab4-jmax" min="1.5" max="5.5" step="0.1" value="3.0">
+    </label>
+    <label>
       时间步长 Δt = <strong id="lab4-dt-val">1.00</strong> s
       <input type="range" id="lab4-dt" min="0.80" max="1.40" step="0.05" value="1.00">
     </label>
@@ -877,7 +883,7 @@ $$
       <input type="checkbox" id="lab4-enable-obs" checked> 开启避障代价 J_c
     </label>
     <label>
-      <input type="checkbox" id="lab4-show-init" checked> 叠加显示：阶段一 A* 最小二乘初始化曲线
+      <input type="checkbox" id="lab4-show-init" checked> 叠加显示：阶段一 A* 初始化曲线
     </label>
     <button type="button" class="lab-btn" id="lab4-reset">重置场景</button>
   </div>
@@ -899,7 +905,7 @@ import numpy as np
 K = 7
 N_ctrl = K + 3
 dt = 1.0
-v_max, a_max = 2.0, 2.0
+v_max, a_max, j_max = 2.0, 2.0, 3.0
 
 astar = np.array([
     [0.0, 1.0], [1.3, 1.1], [2.4, 2.6], [4.0, 2.7],
@@ -931,10 +937,14 @@ Q_init, _, _, _ = np.linalg.lstsq(A_fit, b_fit, rcond=None)
 Q_init[0], Q_init[1], Q_init[2] = boundary_to_ctrl(astar[0], v_start, a_start, dt)
 Q_init[K], Q_init[K+1], Q_init[K+2] = boundary_to_ctrl(astar[-1], v_end, a_end, dt)
 
-# 3. 阶段二：在自由控制点 Q_3..Q_6 上做无约束梯度下降 (平滑 + 避障 + 动力学限幅)
+# 3. 阶段二：在自由控制点 Q_3..Q_6 上做无约束梯度下降 (平滑 + 避障 + v/a/Jerk 限幅)
 Q_opt = Q_init.copy()
-w_s, w_c, w_v, w_a, d_margin = 0.6, 45.0, 120.0, 50.0, 0.68
-for _ in range(700):
+w_s, w_c, w_v, w_a, w_j, d_margin = 0.6, 45.0, 120.0, 50.0, 25.0, 0.68
+dt2, dt3 = dt**2, dt**3
+L_est = 32*w_s + 2*w_c + 8*w_v/dt2 + 32*w_a/(dt2**2) + 80*w_j/(dt3**2)
+lr = 0.8 / L_est
+
+for _ in range(1000):
     grad = np.zeros_like(Q_opt)
     # 平滑项：二阶 + 三阶差分
     for i in range(N_ctrl - 2):
@@ -950,7 +960,7 @@ for _ in range(700):
             dist = np.linalg.norm(diff) + 1e-8
             if dist < r + d_margin:
                 grad[i] += w_c * 2 * (dist - (r + d_margin)) * (diff / dist)
-    # 动力学项：速度/加速度控制点凸包限幅
+    # 动力学项：速度 / 加速度 / Jerk 控制点凸包限幅
     for i in range(N_ctrl - 1):
         vi = (Q_opt[i+1] - Q_opt[i]) / dt
         vn = np.linalg.norm(vi) + 1e-8
@@ -958,27 +968,35 @@ for _ in range(700):
             g = w_v * 2 * (vn - v_max) * (vi / vn) / dt
             grad[i] -= g; grad[i+1] += g
     for i in range(N_ctrl - 2):
-        ai = (Q_opt[i+2] - 2*Q_opt[i+1] + Q_opt[i]) / (dt**2)
+        ai = (Q_opt[i+2] - 2*Q_opt[i+1] + Q_opt[i]) / dt2
         an = np.linalg.norm(ai) + 1e-8
         if an > a_max:
-            g = w_a * 2 * (an - a_max) * (ai / an) / (dt**2)
+            g = w_a * 2 * (an - a_max) * (ai / an) / dt2
             grad[i] += g; grad[i+1] -= 2 * g; grad[i+2] += g
-    Q_opt[3:K] -= 0.0014 * grad[3:K]
+    for i in range(N_ctrl - 3):
+        ji = (Q_opt[i+3] - 3*Q_opt[i+2] + 3*Q_opt[i+1] - Q_opt[i]) / dt3
+        jn = np.linalg.norm(ji) + 1e-8
+        if jn > j_max:
+            g = w_j * 2 * (jn - j_max) * (ji / jn) / dt3
+            grad[i] -= g; grad[i+1] += 3 * g; grad[i+2] -= 3 * g; grad[i+3] += g
+    Q_opt[3:K] -= lr * grad[3:K]
 
-# 4. 密集采样验证连续轨迹的速度、加速度与避障余量
+# 4. 密集采样验证连续轨迹的速度、加速度、Jerk 与避障余量
 def check_traj(name, Q):
-    ps, vs, accs = [], [], []
+    ps, vs, accs, jerks = [], [], [], []
     for s in range(K):
+        js = (Q[s+3] - 3*Q[s+2] + 3*Q[s+1] - Q[s]) / dt3  # 每段 Jerk 为常数
         for u in np.linspace(0, 1, 40, endpoint=(s == K - 1)):
             w  = np.array([(1-u)**3, 3*u**3-6*u**2+4, -3*u**3+3*u**2+3*u+1, u**3]) / 6.0
             dv = np.array([-0.5*(1-u)**2, 1.5*u**2-2*u, -1.5*u**2+u+0.5, 0.5*u**2]) / dt
-            da = np.array([1-u, 3*u-2, -3*u+1, u]) / (dt**2)
+            da = np.array([1-u, 3*u-2, -3*u+1, u]) / dt2
             segQ = Q[s:s+4]
-            ps.append(w @ segQ); vs.append(dv @ segQ); accs.append(da @ segQ)
-    ps, vs, accs = np.array(ps), np.array(vs), np.array(accs)
+            ps.append(w @ segQ); vs.append(dv @ segQ); accs.append(da @ segQ); jerks.append(js)
+    ps, vs, accs, jerks = np.array(ps), np.array(vs), np.array(accs), np.array(jerks)
     clears = [round(float(np.min(np.linalg.norm(ps - np.array([ox, oy]), axis=1)) - r), 3) for ox, oy, r in obstacles]
     print(f"{name}: max|v|={np.linalg.norm(vs, axis=1).max():.3f}, "
-          f"max|a|={np.linalg.norm(accs, axis=1).max():.3f}, clearances={clears}")
+          f"max|a|={np.linalg.norm(accs, axis=1).max():.3f}, "
+          f"max|j|={np.linalg.norm(jerks, axis=1).max():.3f}, clearances={clears}")
 
 check_traj("阶段一(A*初始化)", Q_init)
 check_traj("阶段二(优化后)  ", Q_opt)
@@ -1778,12 +1796,14 @@ print("   单位分解最大误差 max|sum(B_i) - 1|:", np.max(np.abs(B_vals.sum
 
     var vmaxSlider = document.getElementById("lab4-vmax");
     var amaxSlider = document.getElementById("lab4-amax");
+    var jmaxSlider = document.getElementById("lab4-jmax");
     var dtSlider = document.getElementById("lab4-dt");
     var obsCheck = document.getElementById("lab4-enable-obs");
     var initCheck = document.getElementById("lab4-show-init");
     var resetBtn = document.getElementById("lab4-reset");
     var vmaxVal = document.getElementById("lab4-vmax-val");
     var amaxVal = document.getElementById("lab4-amax-val");
+    var jmaxVal = document.getElementById("lab4-jmax-val");
     var dtVal = document.getElementById("lab4-dt-val");
     var readout = document.getElementById("lab4-readout");
 
@@ -1880,12 +1900,13 @@ print("   单位分解最大误差 max|sum(B_i) - 1|:", np.max(np.abs(B_vals.sum
       return Q;
     }
 
-    function optimizeCtrl(Q0, dt, vMax, aMax, enableObs) {
+    function optimizeCtrl(Q0, dt, vMax, aMax, jMax, enableObs) {
       var Q = Q0.map(function (pt) { return [pt[0], pt[1]]; });
-      var wS = 0.6, wC = enableObs ? 45.0 : 0.0, wV = 120.0, wA = 50.0, dMargin = 0.68;
-      var dt2 = dt * dt;
-      var lr = 0.0014 * Math.min(1.0, dt2 * dt2);
-      var iters = 700;
+      var wS = 0.6, wC = enableObs ? 45.0 : 0.0, wV = 120.0, wA = 50.0, wJ = 25.0, dMargin = 0.68;
+      var dt2 = dt * dt, dt3 = dt2 * dt;
+      var L = 32 * wS + 2 * wC + 8 * wV / dt2 + 32 * wA / (dt2 * dt2) + 80 * wJ / (dt3 * dt3);
+      var lr = 0.8 / L;
+      var iters = 1000;
 
       for (var it = 0; it < iters; it++) {
         var gx = [], gy = [];
@@ -1946,6 +1967,18 @@ print("   单位分解最大误差 max|sum(B_i) - 1|:", np.max(np.abs(B_vals.sum
           }
         }
 
+        // Jerk convex hull penalty
+        for (var ij = 0; ij < N - 3; ij++) {
+          var jx = (Q[ij + 3][0] - 3 * Q[ij + 2][0] + 3 * Q[ij + 1][0] - Q[ij][0]) / dt3;
+          var jy = (Q[ij + 3][1] - 3 * Q[ij + 2][1] + 3 * Q[ij + 1][1] - Q[ij][1]) / dt3;
+          var jn = Math.sqrt(jx * jx + jy * jy) + 1e-8;
+          if (jn > jMax) {
+            var gj = wJ * 2 * (jn - jMax) / (jn * dt3);
+            gx[ij] -= gj * jx; gx[ij + 1] += 3 * gj * jx; gx[ij + 2] -= 3 * gj * jx; gx[ij + 3] += gj * jx;
+            gy[ij] -= gj * jy; gy[ij + 1] += 3 * gj * jy; gy[ij + 2] -= 3 * gj * jy; gy[ij + 3] += gj * jy;
+          }
+        }
+
         // Update only free control points with safe step clamp
         for (var u = 3; u < K; u++) {
           var sx = -lr * gx[u], sy = -lr * gy[u];
@@ -1958,10 +1991,13 @@ print("   单位分解最大误差 max|sum(B_i) - 1|:", np.max(np.abs(B_vals.sum
     }
 
     function sampleTraj(Q, dt) {
-      var ts = [], ps = [], vs = [], accs = [];
-      var dt2 = dt * dt;
+      var ts = [], ps = [], vs = [], accs = [], segJerks = [];
+      var dt2 = dt * dt, dt3 = dt2 * dt;
       var steps = 28;
       for (var s = 0; s < K; s++) {
+        var jx = (Q[s + 3][0] - 3 * Q[s + 2][0] + 3 * Q[s + 1][0] - Q[s][0]) / dt3;
+        var jy = (Q[s + 3][1] - 3 * Q[s + 2][1] + 3 * Q[s + 1][1] - Q[s][1]) / dt3;
+        segJerks.push(Math.sqrt(jx * jx + jy * jy));
         var endStep = (s === K - 1) ? steps : steps - 1;
         for (var j = 0; j <= endStep; j++) {
           var u = j / steps;
@@ -1985,7 +2021,7 @@ print("   单位分解最大误差 max|sum(B_i) - 1|:", np.max(np.abs(B_vals.sum
           accs.push(Math.sqrt(ax * ax + ay * ay));
         }
       }
-      return { ts: ts, ps: ps, vs: vs, accs: accs };
+      return { ts: ts, ps: ps, vs: vs, accs: accs, segJerks: segJerks };
     }
 
     // World <-> canvas transform for 2D trajectory canvas
@@ -2001,13 +2037,15 @@ print("   单位分解最大误差 max|sum(B_i) - 1|:", np.max(np.abs(B_vals.sum
       var C = themeColors();
       var vMax = parseFloat(vmaxSlider.value);
       var aMax = parseFloat(amaxSlider.value);
+      var jMax = parseFloat(jmaxSlider.value);
       var dt = parseFloat(dtSlider.value);
       vmaxVal.textContent = vMax.toFixed(1);
       amaxVal.textContent = aMax.toFixed(1);
+      jmaxVal.textContent = jMax.toFixed(1);
       dtVal.textContent = dt.toFixed(2);
 
       var Qinit = computeInitCtrl(dt);
-      var Qopt = optimizeCtrl(Qinit, dt, vMax, aMax, obsCheck.checked);
+      var Qopt = optimizeCtrl(Qinit, dt, vMax, aMax, jMax, obsCheck.checked);
       var trInit = sampleTraj(Qinit, dt);
       var trOpt = sampleTraj(Qopt, dt);
 
@@ -2156,14 +2194,14 @@ print("   单位分解最大误差 max|sum(B_i) - 1|:", np.max(np.abs(B_vals.sum
       tCtx.fillStyle = C.green;
       tCtx.fillText("━ 阶段二优化后 B 样条（Q3*~Q6* 为自由控制点，可拖拽红圆）", padL + 235, padT + 13);
 
-      // ---- 2. Draw Dual Kinematics Canvas (Velocity & Acceleration) ----
+      // ---- 2. Draw Triple Kinematics Canvas (Velocity, Acceleration & Jerk) ----
       var KW = kinCanvas.width, KH = kinCanvas.height;
       kCtx.fillStyle = C.bg;
       kCtx.fillRect(0, 0, KW, KH);
 
       var tEnd = K * dt;
-      function drawSubPlot(x0, x1, title, unit, valsInit, valsOpt, limit, yTop) {
-        var pL = x0 + 42, pR = x1 - 14, pT = 24, pB = 26;
+      function drawSubPlot(x0, x1, title, unit, valsInit, valsOpt, limit, yTop, isStep) {
+        var pL = x0 + 36, pR = x1 - 10, pT = 24, pB = 26;
         var pw = pR - pL, ph = KH - pT - pB;
         function tx(t) { return pL + (t / tEnd) * pw; }
         function ty(v) { return pT + ((yTop - Math.min(yTop, v)) / yTop) * ph; }
@@ -2187,34 +2225,35 @@ print("   单位分解最大误差 max|sum(B_i) - 1|:", np.max(np.abs(B_vals.sum
         kCtx.save();
         kCtx.setLineDash([5, 4]);
         kCtx.strokeStyle = C.danger;
-        kCtx.lineWidth = 1.8;
+        kCtx.lineWidth = 1.6;
         kCtx.beginPath(); kCtx.moveTo(pL, ty(limit)); kCtx.lineTo(pR, ty(limit)); kCtx.stroke();
         kCtx.restore();
 
-        // Init curve (orange dashed)
-        if (initCheck.checked) {
+        function strokeSeries(vals, color, lw, dashed) {
           kCtx.save();
-          kCtx.setLineDash([4, 3]);
-          kCtx.strokeStyle = "#f59e0b";
-          kCtx.lineWidth = 1.6;
+          if (dashed) kCtx.setLineDash([4, 3]);
+          kCtx.strokeStyle = color;
+          kCtx.lineWidth = lw;
           kCtx.beginPath();
-          trInit.ts.forEach(function (t, i) {
-            if (i === 0) kCtx.moveTo(tx(t), ty(valsInit[i]));
-            else kCtx.lineTo(tx(t), ty(valsInit[i]));
-          });
+          if (isStep) {
+            for (var s2 = 0; s2 < K; s2++) {
+              var xStart = tx(s2 * dt), xStop = tx((s2 + 1) * dt), yv = ty(vals[s2]);
+              if (s2 === 0) kCtx.moveTo(xStart, yv);
+              else kCtx.lineTo(xStart, yv);
+              kCtx.lineTo(xStop, yv);
+            }
+          } else {
+            trOpt.ts.forEach(function (t, i) {
+              if (i === 0) kCtx.moveTo(tx(t), ty(vals[i]));
+              else kCtx.lineTo(tx(t), ty(vals[i]));
+            });
+          }
           kCtx.stroke();
           kCtx.restore();
         }
 
-        // Optimized curve (green solid)
-        kCtx.strokeStyle = C.green;
-        kCtx.lineWidth = 2.4;
-        kCtx.beginPath();
-        trOpt.ts.forEach(function (t, i) {
-          if (i === 0) kCtx.moveTo(tx(t), ty(valsOpt[i]));
-          else kCtx.lineTo(tx(t), ty(valsOpt[i]));
-        });
-        kCtx.stroke();
+        if (initCheck.checked) strokeSeries(valsInit, "#f59e0b", 1.5, true);
+        strokeSeries(valsOpt, C.green, 2.3, false);
 
         // Title & axis labels
         kCtx.fillStyle = C.text;
@@ -2222,18 +2261,18 @@ print("   单位分解最大误差 max|sum(B_i) - 1|:", np.max(np.abs(B_vals.sum
         kCtx.textAlign = "left";
         kCtx.fillText(title, pL, pT - 8);
         kCtx.fillStyle = C.danger;
-        kCtx.textAlign = "right";
-        kCtx.fillText("上限 " + limit.toFixed(1) + " " + unit, pR, ty(limit) - 4);
-
-        kCtx.fillStyle = C.muted;
         kCtx.font = "10px -apple-system, sans-serif";
         kCtx.textAlign = "right";
+        kCtx.fillText("≤" + limit.toFixed(1) + unit, pR, ty(limit) - 4);
+
+        kCtx.fillStyle = C.muted;
+        kCtx.textAlign = "right";
         [0, yTop * 0.5, yTop].forEach(function (yv) {
-          kCtx.fillText(yv.toFixed(1), pL - 5, ty(yv) + 3);
+          kCtx.fillText(yv.toFixed(1), pL - 4, ty(yv) + 3);
         });
         kCtx.textAlign = "center";
         for (var st = 0; st <= K; st += 2) {
-          kCtx.fillText((st * dt).toFixed(1) + "s", tx(st * dt), KH - 9);
+          kCtx.fillText((st * dt).toFixed(0) + "s", tx(st * dt), KH - 9);
         }
       }
 
@@ -2241,9 +2280,13 @@ print("   单位分解最大误差 max|sum(B_i) - 1|:", np.max(np.abs(B_vals.sum
       var maxVOpt = Math.max.apply(null, trOpt.vs);
       var maxAInit = Math.max.apply(null, trInit.accs);
       var maxAOpt = Math.max.apply(null, trOpt.accs);
+      var maxJInit = Math.max.apply(null, trInit.segJerks);
+      var maxJOpt = Math.max.apply(null, trOpt.segJerks);
 
-      drawSubPlot(0, KW * 0.5, "速度模长 ‖v(t)‖", "m/s", trInit.vs, trOpt.vs, vMax, Math.max(3.2, vMax + 0.8, maxVInit + 0.3));
-      drawSubPlot(KW * 0.5, KW, "加速度模长 ‖a(t)‖（全程连续无跳变 = C²）", "m/s²", trInit.accs, trOpt.accs, aMax, Math.max(4.2, aMax + 0.8, maxAInit + 0.3));
+      var third = KW / 3;
+      drawSubPlot(0, third, "速度 ‖v(t)‖", "m/s", trInit.vs, trOpt.vs, vMax, Math.max(3.0, vMax + 0.8, maxVInit + 0.3), false);
+      drawSubPlot(third, third * 2, "加速度 ‖a(t)‖（C² 连续）", "m/s²", trInit.accs, trOpt.accs, aMax, Math.max(4.0, aMax + 0.8, maxAInit + 0.3), false);
+      drawSubPlot(third * 2, KW, "Jerk ‖j(t)‖（分段常数阶梯）", "m/s³", trInit.segJerks, trOpt.segJerks, jMax, Math.max(6.0, jMax + 1.0, maxJInit + 0.5), true);
 
       // Compute obstacle clearances for optimized curve
       var minClear = Infinity;
@@ -2254,12 +2297,14 @@ print("   单位分解最大误差 max|sum(B_i) - 1|:", np.max(np.abs(B_vals.sum
         });
       });
 
-      var vOk = maxVOpt <= vMax + 0.02;
-      var aOk = maxAOpt <= aMax + 0.02;
+      var vOk = maxVOpt <= vMax + 0.03;
+      var aOk = maxAOpt <= aMax + 0.03;
+      var jOk = maxJOpt <= jMax + 0.05;
       var cOk = minClear > 0.0;
       readout.innerHTML =
-        "<span>最大速度：<strong style='color:" + (vOk ? C.green : C.danger) + "'>" + maxVOpt.toFixed(2) + "</strong> / " + vMax.toFixed(1) + " m/s" + (vOk ? " ✓" : "（超速，可调大 Δt）") + "</span>" +
+        "<span>最大速度：<strong style='color:" + (vOk ? C.green : C.danger) + "'>" + maxVOpt.toFixed(2) + "</strong> / " + vMax.toFixed(1) + " m/s" + (vOk ? " ✓" : "（超限）") + "</span>" +
         "<span>最大加速度：<strong style='color:" + (aOk ? C.green : C.danger) + "'>" + maxAOpt.toFixed(2) + "</strong> / " + aMax.toFixed(1) + " m/s²" + (aOk ? " ✓" : "（超限）") + "</span>" +
+        "<span>最大 Jerk：<strong style='color:" + (jOk ? C.green : C.danger) + "'>" + maxJOpt.toFixed(2) + "</strong> / " + jMax.toFixed(1) + " m/s³" + (jOk ? " ✓" : "（超限）") + "</span>" +
         "<span>最小障碍余量：<strong style='color:" + (cOk ? C.green : C.danger) + "'>" + (minClear >= 0 ? "+" : "") + minClear.toFixed(2) + " m</strong>" + (cOk ? " ✓ 安全" : " ✗ 碰撞") + "</span>";
     }
 
@@ -2305,6 +2350,7 @@ print("   单位分解最大误差 max|sum(B_i) - 1|:", np.max(np.abs(B_vals.sum
 
     vmaxSlider.addEventListener("input", draw);
     amaxSlider.addEventListener("input", draw);
+    jmaxSlider.addEventListener("input", draw);
     dtSlider.addEventListener("input", draw);
     obsCheck.addEventListener("change", draw);
     initCheck.addEventListener("change", draw);
@@ -2312,6 +2358,7 @@ print("   单位分解最大误差 max|sum(B_i) - 1|:", np.max(np.abs(B_vals.sum
       obstacles = defaultObs.map(function (o) { return { x: o.x, y: o.y, r: o.r }; });
       vmaxSlider.value = "2.0";
       amaxSlider.value = "2.0";
+      jmaxSlider.value = "3.0";
       dtSlider.value = "1.00";
       obsCheck.checked = true;
       initCheck.checked = true;
