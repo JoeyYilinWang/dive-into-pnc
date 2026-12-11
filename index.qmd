@@ -23,7 +23,7 @@ subtitle: "从底层数学推导、物理直觉到可交互仿真实验"
 
 ::: {.roadmap-card}
 #### 2. 规划篇 · 后端轨迹优化
-将前端粗糙路径转化为时间参数化、高阶连续、满足动力学与避障约束的光滑轨迹：分段多项式、Minimum Snap、**B 样条**、MINCO。
+将前端粗糙路径转化为时间参数化、高阶连续、满足动力学与避障约束的光滑轨迹：分段多项式、Minimum Snap、**B 样条**、**MINCO**。
 :::
 
 ::: {.roadmap-card}
@@ -38,6 +38,7 @@ subtitle: "从底层数学推导、物理直觉到可交互仿真实验"
 | :--- | :--- | :--- | :--- |
 | **规划 · 前端搜索** | [前端路径搜索导论](planning/frontend/overview.qmd) | 规划中 | A* / JPS / RRT* / Hybrid A* |
 | **规划 · 后端轨迹** | [从分段多项式到截断幂基与 B 样条](planning/trajectory/piecewise_poly_to_bspline.qmd) | **已完成（含交互实验）** | $C^n$ 连续性、自由度账本、截断幂基、B 样条控制点 |
+| **规划 · 后端轨迹** | [从 Minimum Snap 到 MINCO 时空联合轨迹优化](planning/trajectory/minco_trajectory.qmd) | **已完成（含交互实验）** | 变分最优性、带状 $O(K)$ 求解、伴随梯度、时空联合优化 |
 | **控制 · 轨迹跟踪** | [轨迹跟踪控制导论](control/overview.qmd) | 规划中 | 微分平坦、SE(3) 控制、MPC |
 
 ---

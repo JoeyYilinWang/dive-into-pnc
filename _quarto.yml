@@ -23,6 +23,7 @@ book:
     - part: "规划篇 · 后端轨迹优化"
       chapters:
         - planning/trajectory/piecewise_poly_to_bspline.qmd
+        - planning/trajectory/minco_trajectory.qmd
     - part: "控制篇 · 轨迹跟踪控制"
       chapters:
         - control/overview.qmd

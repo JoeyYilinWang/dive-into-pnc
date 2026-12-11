@@ -1,0 +1,1488 @@
+---
+title: "从 Minimum Snap 到 MINCO 时空联合轨迹优化"
+subtitle: "规划篇 · 后端轨迹优化（时空参数化、带状线性映射与 O(K) 梯度反传）"
+---
+
+上一章《[从分段多项式到截断幂基与 B 样条](piecewise_poly_to_bspline.qmd)》通过显式换基，把带约束的分段三次多项式变成了无约束、带凸包性的 B 样条控制点。本章顺着同一条“**吃掉连续性约束、暴露低维无约束自由度**”的主线，完整推导多旋翼领域的新一代轨迹参数化与时空联合优化框架——**MINCO（MINimum COntrol effort polynomial trajectories）**，并配套**实时前端交互实验室**与**纯 NumPy 数值验算代码**。
+
+---
+
+## 一、从 B 样条到 MINCO：为什么需要“时空联合优化”？
+
+回顾上一章末尾的实战案例，均匀 3 次 B 样条已经能非常稳健地把 A* 离散折线优化为满足 $v / a / \text{Jerk}$ 限幅的 $C^2$ 避障曲线。但当你希望无人机**飞得更快、穿得更窄、动作更柔和**时，均匀 B 样条会碰到两个结构性天花板：
+
+1. **时间分配难以与空间一起梯度优化**：均匀 B 样条的每段时长 $\Delta t$ 固定，很难把各段飞行时间 $T_1, \dots, T_K$ 直接放进同一个目标函数里求梯度联合优化（通常只能先优空间控制点，再靠启发式规则整体拉长 $\Delta t$）；
+2. **高阶平滑与凸包保守性的矛盾**：多旋翼在微分平坦性[^diff-flat]下，机体的推力对应加速度 $p^{(2)}$、角速度对应 Jerk $p^{(3)}$、电机控制力矩对应 Snap $p^{(4)}$。为了消除电机力矩突跳，高动态飞行常需要 **5 次（Minimum Jerk，$C^4$）** 或 **7 次（Minimum Snap，$C^6$）** 分段多项式；但高阶 B 样条的支撑区间变宽、控制点远离实际曲线，凸包会包得偏松，在狭缝穿越时容易浪费宝贵的可行空间。
+
+**MINCO 的破局思路（与 B 样条截然不同的“吃约束”方式）**：
+
+- **B 样条**吃掉连续性约束靠**显式换基**（截断幂基 $\to$ 局部小山包，变量是曲线外的控制点 $Q_i$）；
+- **MINCO** 吃掉连续性约束靠**变分最优性映射**：既然在给定中间路标点 $\mathbf{q} = (q_1, \dots, q_{K-1})$ 和每段时长 $\mathbf{T} = (T_1, \dots, T_K)$ 时，“控制能量最小”的那条高阶连续分段多项式是**唯一确定**的，我们就干脆把**物理意义极其直白的 $(\mathbf{q}, \mathbf{T})$ 当成低维无约束优化变量**，通过一个 $O(K)$ 线性映射瞬间反推出全部多项式系数 $\mathbf{c}$，再用 $O(K)$ 伴随法把任意时空代价的梯度精确反传回 $(\mathbf{q}, \mathbf{T})$！
+
+---
+
+## 二、变分法与自由度账本：MINCO 轨迹类的严格推导
+
+记整条轨迹分为 $K$ 段，第 $i$ 段（$i = 1, \dots, K$）的持续时间为 $T_i > 0$，在局部时间 $t \in [0, T_i]$ 上记其位置函数为 $p_i(t) \in \mathbb{R}^d$（以平面 2D 为例 $d = 2$，各轴解耦独立推导）。
+
+### 1. 控制能量泛函与欧拉–拉格朗日条件
+
+定义 $s$ 阶控制能量泛函（$s = 2$ 对应最小加速度，$s = 3$ 对应 **Minimum Jerk**，$s = 4$ 对应 **Minimum Snap**）：
+
+$$
+J_E = \int_0^{T_{\mathrm{total}}} \|p^{(s)}(t)\|^2 \,\mathrm{d}t = \sum_{i=1}^{K} \int_0^{T_i} \|p_i^{(s)}(t)\|^2 \,\mathrm{d}t
+$$ {#eq-minco-energy}
+
+现在给定如下**最小边界条件集合**：
+- 起点 $t = 0$ 固定 $0 \sim (s - 1)$ 阶状态：$\mathbf{d}_0 = [p_1(0),\; p_1'(0),\; \dots,\; p_1^{(s-1)}(0)]^T$；
+- 终点 $t = T_K$ 固定 $0 \sim (s - 1)$ 阶状态：$\mathbf{d}_K = [p_K(T_K),\; p_K'(T_K),\; \dots,\; p_K^{(s-1)}(T_K)]^T$；
+- 每个内部节点（$i = 1, \dots, K - 1$）**只钉死位置** $p_i(T_i) = p_{i+1}(0) = q_i$，而内部 $1 \sim (s - 1)$ 阶导数**保持自由（只要求左右连续，不指定具体数值）**。
+
+对每段施加满足上述固定条件的任意微小扰动 $\delta p_i(t)$，计算一阶变分 $\delta J_E = 0$，连续做 $s$ 次分部积分：
+
+$$
+\frac{1}{2}\delta J_E
+= \sum_{i=1}^{K} \left[
+\sum_{r=0}^{s-1} (-1)^r \Bigl(p_i^{(s+r)}(t)\,\delta p_i^{(s-1-r)}(t)\Bigr)\Big|_{0}^{T_i}
++ (-1)^s \int_0^{T_i} p_i^{(2s)}(t)\,\delta p_i(t)\,\mathrm{d}t
+\right] = 0
+$$
+
+由于扰动 $\delta p_i(t)$ 在段内任意、且在每个内部节点处 $\delta p_i^{(m)}(T_i) = \delta p_{i+1}^{(m)}(0)$（$m = 1, \dots, s - 1$）完全自由，令变分恒为 $0$ 立即逼出两条必要且充分的最优性条件：
+
+1. **段内最优形态（欧拉–拉格朗日方程）**：
+   $$
+   p_i^{(2s)}(t) \equiv 0, \quad \forall t \in [0, T_i]
+   $$
+   这意味着每段最优轨迹**必然是次数不超过 $2s - 1$ 的多项式**（每段共 $2s$ 个系数）：
+   - $s = 2$（Minimum Acc）$\implies$ 3 次多项式（每段 4 系数）；
+   - $s = 3$（Minimum Jerk）$\implies$ **5 次多项式（每段 6 系数）**；
+   - $s = 4$（Minimum Snap）$\implies$ **7 次多项式（每段 8 系数）**。
+2. **内部节点免费送出的超高阶连续性（横断条件）**：
+   在每个内部节点 $i = 1, \dots, K - 1$，把相邻两段在节点处的边界项合并，对每个自由变分 $\delta p_i^{(m)}(T_i)$（$m = 1, \dots, s - 1$），其前方的系数必须同时归零：
+   $$
+   p_i^{(2s - 1 - m)}(T_i) = p_{i+1}^{(2s - 1 - m)}(0), \quad m = 1, \dots, s - 1
+   $$
+   也就是说，连同原本的 $0 \sim (s - 1)$ 阶连续，能量最小化**免费把 $s \sim (2s - 2)$ 阶高阶导数也全都逼成了左右连续**！整条轨迹在所有内部节点处自动达到 **$C^{2s - 2}$ 连续**——仅在最高阶 $(2s - 1)$ 阶导数处允许阶跃跳变。
+
+::: {.callout-tip title="直观惊叹：为什么只钉死位置 qᵢ，5 次曲线就自动 C⁴ 连续？"}
+以 $s = 3$（Minimum Jerk，5 次多项式）为例：我们在内部节点 $q_i$ 处既不指定速度、也不指定加速度，只要求曲线穿过 $q_i$ 且能量 $\int \|p^{(3)}\|^2 \mathrm{d}t$ 最小。就像把一根弹性钢尺压过几个钉子 $q_i$，松手后钢尺自动松弛到弹性势能最低的形态——不仅位置、速度、加速度连续，连 **Jerk（3 阶）和 Snap（4 阶）都自动左右严格相等（$C^4$ 连续）**！这正是上一章 3 次 B 样条（$C^2$，Jerk 为分段阶梯）所不具备的高阶平滑红利。
+:::
+
+### 2. 严丝合缝的自由度账本
+
+对照上一章的分段三次多项式自由度账本，数一遍 $K$ 段 $(2s - 1)$ 次 MINCO 轨迹的未知数与方程数：
+
+| 类别 | 数量公式 | $s = 2$（3 次 Min-Acc） | **$s = 3$（5 次 Min-Jerk）** | $s = 4$（7 次 Min-Snap） |
+| :--- | :---: | :---: | :---: | :---: |
+| 每段多项式系数数 | $2s$ | $4$ | **$6$** | $8$ |
+| **总多项式系数（未知数）** | **$2sK$** | **$4K$** | **$6K$** | **$8K$** |
+| 起点边界状态（$0 \sim s-1$ 阶） | $s$ | $2$（$p, v$） | **$3$（$p, v, a$）** | $4$（$p, v, a, j$） |
+| 终点边界状态（$0 \sim s-1$ 阶） | $s$ | $2$（$p, v$） | **$3$（$p, v, a$）** | $4$（$p, v, a, j$） |
+| 内部节点：过指定点 $q_i$（左侧） | $K - 1$ | $K - 1$ | **$K - 1$** | $K - 1$ |
+| 内部节点：$C^{2s-2}$ 连续（$0 \sim 2s-2$ 阶相等） | $(2s - 1)(K - 1)$ | $3(K - 1)$（$C^2$） | **$5(K - 1)$（$C^4$）** | $7(K - 1)$（$C^6$） |
+| **线性方程总数** | **$2s + 2s(K - 1) = 2sK$** | **$4K$** | **$6K$** | **$8K$** |
+
+**核心结论（MINCO 轨迹类定理）**：方程数严格等于未知数 $2sK$，且系数矩阵 $M(\mathbf{T}) \in \mathbb{R}^{2sK \times 2sK}$ 对任意正时间向量 $\mathbf{T} \in \mathbb{R}_{>0}^K$ 均**严格满秩可逆**！因此全部 $2sK$ 个多项式系数 $\mathbf{c}$ 由如下线性方程组**唯一确定**：
+
+$$
+M(\mathbf{T})\,\mathbf{c} = \mathbf{b}(\mathbf{q})
+$$ {#eq-minco-linear}
+
+这样，原本高达 $2sK$ 维且背着 $(2s - 1)(K - 1)$ 个高阶连续性硬约束的分段多项式空间，被**无损压缩**成了一个完全无约束的低维参数空间：只需优化 **$K - 1$ 个中间路标点 $\mathbf{q}$** 与 **$K$ 个时间段长 $\mathbf{T}$**！
+
+### 3. 交互实验 1：亲手体验 MINCO 最小能量轨迹与 $C^4$ 连续性
+
+```{=html}
+<div class="interactive-lab" id="lab-minco-bvp">
+  <div class="lab-header">
+    <p class="lab-title">交互实验 1：MINCO（s = 3，5 次 Minimum Jerk）最小能量映射与 C⁴ 连续验证</p>
+    <span class="lab-badge">Interactive Lab</span>
+  </div>
+  <p class="lab-desc">
+    K = 4 段 5 次多项式（共 6K = 24 个系数），由 <strong>3 个可直接拖动的中间路标点 q₁, q₂, q₃（点就在曲线上！）</strong> 和 <strong>4 个段时长 T₁ ~ T₄</strong> 通过 M(T)c = b(q) 唯一决定。试着拖动 q₁ ~ q₃ 或调节各段 Tᵢ：观察下方右图的 <strong>Jerk 曲线不再是 3 次 B 样条的阶梯，而是全程光滑连续（C⁴ 连续）</strong>，同时观察控制能量 J_E 如何随时间分配剧烈变化！
+  </p>
+  <div class="lab-controls">
+    <label>
+      T₁ = <strong id="mlab1-t1-val">1.30</strong> s
+      <input type="range" id="mlab1-t1" min="0.50" max="2.50" step="0.05" value="1.30">
+    </label>
+    <label>
+      T₂ = <strong id="mlab1-t2-val">1.30</strong> s
+      <input type="range" id="mlab1-t2" min="0.50" max="2.50" step="0.05" value="1.30">
+    </label>
+    <label>
+      T₃ = <strong id="mlab1-t3-val">1.30</strong> s
+      <input type="range" id="mlab1-t3" min="0.50" max="2.50" step="0.05" value="1.30">
+    </label>
+    <label>
+      T₄ = <strong id="mlab1-t4-val">1.30</strong> s
+      <input type="range" id="mlab1-t4" min="0.50" max="2.50" step="0.05" value="1.30">
+    </label>
+    <button type="button" class="lab-btn" id="mlab1-reset">重置</button>
+  </div>
+  <div class="lab-canvas-wrap">
+    <canvas id="mlab1-traj-canvas" width="760" height="250"></canvas>
+  </div>
+  <div class="lab-canvas-wrap" style="margin-top: 8px;">
+    <canvas id="mlab1-kin-canvas" width="760" height="165"></canvas>
+  </div>
+  <div class="lab-readout" id="mlab1-readout"></div>
+</div>
+```
+
+---
+
+## 三、核心算法：带状线性系统 $O(K)$ 求解与 $O(K)$ 伴随梯度反传
+
+把 $M(\mathbf{T})\mathbf{c} = \mathbf{b}(\mathbf{q})$ 放进优化循环里，如果每步迭代都用稠密矩阵求逆（$O(K^3)$）或直接求雅可比 $\frac{\partial \mathbf{c}}{\partial \mathbf{q}}, \frac{\partial \mathbf{c}}{\partial \mathbf{T}}$，一旦段数 $K$ 上到 20～50，计算量就会暴涨。MINCO 之所以能在毫秒级跑完时空联合优化，靠的是以下三板斧。
+
+### 1. 显式写出 $M(\mathbf{T})$ 的带状分块结构（以 $s = 3$、$K = 3$ 为例）
+
+将第 $i$ 段 5 次多项式写成自然幂基形式 $p_i(t) = \mathbf{c}_i^T \boldsymbol{\beta}(t)$，其中 $\mathbf{c}_i = [c_{i,0}, c_{i,1}, c_{i,2}, c_{i,3}, c_{i,4}, c_{i,5}]^T$，基向量及其 0～4 阶导数为：
+
+$$
+\begin{aligned}
+\boldsymbol{\beta}_0(t) &= [1,\; t,\; t^2,\; t^3,\; t^4,\; t^5]^T \\
+\boldsymbol{\beta}_1(t) &= [0,\; 1,\; 2t,\; 3t^2,\; 4t^3,\; 5t^4]^T \\
+\boldsymbol{\beta}_2(t) &= [0,\; 0,\; 2,\; 6t,\; 12t^2,\; 20t^3]^T \\
+\boldsymbol{\beta}_3(t) &= [0,\; 0,\; 0,\; 6,\; 24t,\; 60t^2]^T \\
+\boldsymbol{\beta}_4(t) &= [0,\; 0,\; 0,\; 0,\; 24,\; 120t]^T
+\end{aligned}
+$$
+
+定义 4 个紧凑的分块子矩阵：
+- **起点块 $F_0 \in \mathbb{R}^{3 \times 6}$**（在 $t = 0$ 约束 $p, v, a$）：$F_0 = [\boldsymbol{\beta}_0(0),\; \boldsymbol{\beta}_1(0),\; \boldsymbol{\beta}_2(0)]^T$；
+- **内部节点左块 $E_i(T_i) \in \mathbb{R}^{6 \times 6}$**（第 1 行钉死过点 $p_i(T_i) = q_i$，后 5 行配对 $C^4$ 连续）：
+  $$
+  E_i(T_i) = \begin{bmatrix} \boldsymbol{\beta}_0(T_i)^T \\ \boldsymbol{\beta}_0(T_i)^T \\ \boldsymbol{\beta}_1(T_i)^T \\ \boldsymbol{\beta}_2(T_i)^T \\ \boldsymbol{\beta}_3(T_i)^T \\ \boldsymbol{\beta}_4(T_i)^T \end{bmatrix}, \qquad
+  F_i = \begin{bmatrix} \mathbf{0}^T \\ -\boldsymbol{\beta}_0(0)^T \\ -\boldsymbol{\beta}_1(0)^T \\ -\boldsymbol{\beta}_2(0)^T \\ -\boldsymbol{\beta}_3(0)^T \\ -\boldsymbol{\beta}_4(0)^T \end{bmatrix}
+  = \begin{pmatrix}
+  0 & 0 & 0 & 0 & 0 & 0 \\
+  -1 & 0 & 0 & 0 & 0 & 0 \\
+  0 & -1 & 0 & 0 & 0 & 0 \\
+  0 & 0 & -2 & 0 & 0 & 0 \\
+  0 & 0 & 0 & -6 & 0 & 0 \\
+  0 & 0 & 0 & 0 & -24 & 0
+  \end{pmatrix}
+  $$
+- **终点块 $E_K(T_K) \in \mathbb{R}^{3 \times 6}$**（在 $t = T_K$ 约束 $p, v, a$）：$E_K(T_K) = [\boldsymbol{\beta}_0(T_K),\; \boldsymbol{\beta}_1(T_K),\; \boldsymbol{\beta}_2(T_K)]^T$。
+
+以 $K = 3$ 段（$18 \times 18$ 矩阵）为例，把整张线性方程组 $M(\mathbf{T})\mathbf{c} = \mathbf{b}(\mathbf{q})$ 摊开来看：
+
+$$
+\begin{pmatrix}
+F_0 & \mathbf{0} & \mathbf{0} \\
+E_1(T_1) & F_1 & \mathbf{0} \\
+\mathbf{0} & E_2(T_2) & F_2 \\
+\mathbf{0} & \mathbf{0} & E_3(T_3)
+\end{pmatrix}
+\begin{pmatrix} \mathbf{c}_1 \\ \mathbf{c}_2 \\ \mathbf{c}_3 \end{pmatrix}
+=
+\begin{pmatrix}
+\mathbf{d}_0 \\
+\mathbf{b}_1(q_1) \\
+\mathbf{b}_2(q_2) \\
+\mathbf{d}_3
+\end{pmatrix},
+\qquad
+\text{其中 } \mathbf{b}_i(q_i) = \begin{pmatrix} q_i^T \\ \mathbf{0}^T \\ \mathbf{0}^T \\ \mathbf{0}^T \\ \mathbf{0}^T \\ \mathbf{0}^T \end{pmatrix}
+$$ {#eq-minco-banded}
+
+仔细数一下非零元素离主对角线的最大偏离距离：对任意段数 $K$，整张 $6K \times 6K$ 矩阵的所有非零项都紧紧贴在主对角线附近，**下带宽恒为 $4$、上带宽恒为 $2$（与 $K$ 完全无关！）**。因此采用**带状 LU 分解**[^banded-lu]，求解一次前向映射 $M(\mathbf{T})\mathbf{c} = \mathbf{b}(\mathbf{q})$ 严格只需要 **$O(K)$ 线性时间**！
+
+### 2. $O(K)$ 伴随梯度反传（三步推通论文核心定理）
+
+现在假设我们设计了任意一个关于轨迹系数与时间的总代价函数 $J\bigl(\mathbf{c}(\mathbf{q}, \mathbf{T}),\; \mathbf{T}\bigr)$，并且已经算出它的直接偏导 $\frac{\partial J}{\partial \mathbf{c}} \in \mathbb{R}^{6K \times d}$ 和 $\frac{\partial J}{\partial \mathbf{T}} \in \mathbb{R}^K$。**怎么在不求逆矩阵 $M^{-1}$ 的前提下，以 $O(K)$ 复杂度算出最终梯度 $\frac{\mathrm{d} J}{\mathrm{d} \mathbf{q}}$ 和 $\frac{\mathrm{d} J}{\mathrm{d} \mathbf{T}}$？**
+
+关键在于构造一个与 $\mathbf{c}$ 同维度的**伴随矩阵 $\mathbf{G} \in \mathbb{R}^{6K \times d}$**，只解一次转置带状方程（**直接复用前向已分解好的带状 LU 因子，仅需一趟 $O(K)$ 回代！**）：
+
+$$
+M(\mathbf{T})^T\,\mathbf{G} = \frac{\partial J}{\partial \mathbf{c}}
+$$ {#eq-minco-adjoint}
+
+接下来对 $M(\mathbf{T})\mathbf{c} = \mathbf{b}(\mathbf{q})$ 两边分别关于 $q_i$ 和 $T_i$ 求导，奇迹直接发生：
+
+1. **对中间路标点 $q_i$ 的梯度（零额外计算，直接从 $\mathbf{G}$ 中抽行！）**：
+   对 $M(\mathbf{T})\mathbf{c} = \mathbf{b}(\mathbf{q})$ 关于 $q_i$ 求导得 $M \frac{\partial \mathbf{c}}{\partial q_i} = \frac{\partial \mathbf{b}}{\partial q_i}$，由链式法则并代入 @eq-minco-adjoint：
+   $$
+   \frac{\mathrm{d} J}{\mathrm{d} q_i}
+   = \left(\frac{\partial J}{\partial \mathbf{c}}\right)^T \frac{\partial \mathbf{c}}{\partial q_i}
+   = \mathbf{G}^T M \frac{\partial \mathbf{c}}{\partial q_i}
+   = \mathbf{G}^T \frac{\partial \mathbf{b}}{\partial q_i}
+   = \mathbf{G}_{3 + 6(i-1)}
+   $$ {#eq-minco-grad-q}
+   因为 $q_i$ 只出现在右端项 $\mathbf{b}$ 的第 $3 + 6(i - 1)$ 行（0 起始下标）且系数为 $1$，所以 **$\frac{\mathrm{d} J}{\mathrm{d} q_i}$ 直接就是伴随矩阵 $\mathbf{G}$ 的对应行！**
+
+2. **对每段时长 $T_i$ 的梯度（每段只需一次 6 行内积，$O(1)$ 每段！）**：
+   对 $M(\mathbf{T})\mathbf{c} = \mathbf{b}(\mathbf{q})$ 关于 $T_i$ 求导得 $\frac{\partial M}{\partial T_i}\mathbf{c} + M \frac{\partial \mathbf{c}}{\partial T_i} = 0 \implies M\frac{\partial \mathbf{c}}{\partial T_i} = -\frac{\partial M}{\partial T_i}\mathbf{c}$，代入 @eq-minco-adjoint：
+   $$
+   \frac{\mathrm{d} J}{\mathrm{d} T_i}
+   = \frac{\partial J}{\partial T_i} + \mathrm{tr}\!\left[\left(\frac{\partial J}{\partial \mathbf{c}}\right)^T \frac{\partial \mathbf{c}}{\partial T_i}\right]
+   = \frac{\partial J}{\partial T_i} - \mathrm{tr}\!\left(\mathbf{G}^T \frac{\partial M}{\partial T_i}\mathbf{c}\right)
+   $$ {#eq-minco-grad-t}
+   注意 $T_i$ 只出现在 $M(\mathbf{T})$ 的第 $i$ 个子块 $E_i(T_i)$ 中，而且 $\frac{\mathrm{d}}{\mathrm{d}T_i}\boldsymbol{\beta}_k(T_i) = \boldsymbol{\beta}_{k+1}(T_i)$！因此 $\frac{\partial M}{\partial T_i}\mathbf{c}$ 非零的仅仅是对应 $E_i(T_i)$ 的 6 行（最后一段仅 3 行），拿它与 $\mathbf{G}$ 的对应行做点积即可在 $O(1)$ 时间内精确算出 $\frac{\mathrm{d} J}{\mathrm{d} T_i}$。
+
+### 3. 控制能量解析式、时间正数映射与积分约束罚项
+
+1. **5 次多项式 Jerk 控制能量的闭式解析式**：
+   因为 $p_i^{(3)}(t) = 6c_{i,3} + 24c_{i,4}t + 60c_{i,5}t^2$，直接展开积分即得第 $i$ 段的能量：
+   $$
+   J_{E,i} = \int_0^{T_i} \|p_i^{(3)}(t)\|^2\,\mathrm{d}t
+   = 36T_i\|c_{i,3}\|^2 + 144T_i^2 c_{i,3}^T c_{i,4} + 240T_i^3 c_{i,3}^T c_{i,5}
+   + 192T_i^3\|c_{i,4}\|^2 + 720T_i^4 c_{i,4}^T c_{i,5} + 720T_i^5\|c_{i,5}\|^2
+   $$
+   其对 $\mathbf{c}_i$ 的偏导一目了然；而对 $T_i$ 的偏导更是由微积分基本定理一步写出：
+   $$
+   \frac{\partial J_{E,i}}{\partial T_i} = \bigl\|p_i^{(3)}(T_i)\bigr\|^2
+   $$
+
+2. **消除 $T_i > 0$ 约束的平滑微分同胚映射**：
+   为了直接调用无约束拟牛顿法（如 L-BFGS[^lbfgs]），MINCO 用一条处处 $C^2$ 光滑、严格递增且**无指数溢出风险**的分段映射，把无约束变量 $\tau_i \in (-\infty, +\infty)$ 映成正时长 $T_i > 0$：
+   $$
+   T_i(\tau_i) = \begin{cases}
+   \dfrac{1}{2}\tau_i^2 + \tau_i + 1, & \tau_i > 0 \\[8pt]
+   \dfrac{1}{\frac{1}{2}\tau_i^2 - \tau_i + 1}, & \tau_i \le 0
+   \end{cases}, \qquad
+   \frac{\mathrm{d} T_i}{\mathrm{d} \tau_i} = \begin{cases}
+   \tau_i + 1, & \tau_i > 0 \\[8pt]
+   \dfrac{1 - \tau_i}{\left(\frac{1}{2}\tau_i^2 - \tau_i + 1\right)^2}, & \tau_i \le 0
+   \end{cases}
+   $$ {#eq-minco-time-map}
+   最后只需乘上链式法则 $\frac{\mathrm{d} J}{\mathrm{d} \tau_i} = \frac{\mathrm{d} J}{\mathrm{d} T_i}\cdot \frac{\mathrm{d} T_i}{\mathrm{d} \tau_i}$，整个时空联合优化就变成了**纯粹的无约束优化问题** $\min_{\mathbf{q}, \boldsymbol{\tau}} J(\mathbf{q}, \mathbf{T}(\boldsymbol{\tau}))$！
+
+3. **连续避障与动力学约束的积分采样罚项**：
+   MINCO 没有 B 样条的凸包，因此直接在每段均匀采 $\kappa$ 个相对时刻 $s_j = j / \kappa \in [0, 1]$（实际时刻 $t_{i,j} = s_j T_i$），用梯形积分把连续时间违约量转化为可微罚项（选用 $C^2$ 平滑的三次违约函数 $\max(0, \cdot)^3$ 以配合 L-BFGS 高效收敛）：
+   $$
+   J_{\mathrm{pen}} = \sum_{i=1}^{K} \frac{T_i}{\kappa} \sum_{j=0}^{\kappa} \bar{\omega}_j \,\mathcal{G}\!\bigl(p_i(s_j T_i),\; p_i'(s_j T_i),\; p_i''(s_j T_i),\; p_i'''(s_j T_i)\bigr)
+   $$
+   其中 $\bar{\omega}_0 = \bar{\omega}_\kappa = \frac{1}{2}$，其余 $\bar{\omega}_j = 1$。注意对 $T_i$ 求偏导时不要漏掉 $t = s_j T_i$ 内部的链式法则：
+   $$
+   \frac{\partial}{\partial T_i}\!\left(\frac{T_i}{\kappa}\mathcal{G}(s_j T_i)\right)
+   = \frac{1}{\kappa}\mathcal{G} + \frac{T_i}{\kappa}\,s_j \left(
+   \frac{\partial \mathcal{G}}{\partial p}^T v + \frac{\partial \mathcal{G}}{\partial v}^T a
+   + \frac{\partial \mathcal{G}}{\partial a}^T j + \frac{\partial \mathcal{G}}{\partial j}^T \text{snap}
+   \right)
+   $$
+
+---
+
+## 四、实战案例：A* 离散航点 → MINCO 时空联合优化
+
+为了与上一章的 B 样条做**完全公平的同场对照**，我们直接复用上一章第五节的**同一组前端 A* 航点（$K = 7$ 段、8 个航点）、同一对圆形障碍物、同一组起终点 $(p, v, a)$ 状态以及同一套限幅 $v_{\max} = 2.0\text{ m/s},\; a_{\max} = 2.0\text{ m/s}^2,\; j_{\max} = 3.0\text{ m/s}^3$**！
+
+在无约束优化变量 $(\mathbf{q}, \boldsymbol{\tau}) \in \mathbb{R}^{2(K-1) + K} = \mathbb{R}^{19}$ 上最小化总时空代价：
+
+$$
+\min_{\mathbf{q},\;\boldsymbol{\tau}}\; J = J_E(\mathbf{c}, \mathbf{T}) + \rho \sum_{i=1}^{K} T_i + J_{\mathrm{obs}} + J_{\mathrm{dyn}}
+$$
+
+其中 $\rho > 0$ 是**时间激进度权重**：$\rho$ 越小越偏爱慢飞省能量；$\rho$ 越大，优化器就会主动压缩各段 $T_i$、压榨速度 / 加速度 / Jerk 贴近物理上限！用纯 NumPy L-BFGS 求解后，不同配置下的对比结果非常震撼：
+
+| 方案对比（同场景：$v_{\max} = 2.0,\; a_{\max} = 2.0,\; j_{\max} = 3.0$） | 总时长 $T_{\text{total}}$ | $\max\|v\|$ | $\max\|a\|$ | $\max\|j\|$ | 障碍物 1 / 2 净距 ($\text{m}$) | 特点 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| 初始未优化 A* MINCO（$T_i \equiv 1.0\text{ s}$） | $7.00\text{ s}$ | **2.42（超）** | **3.41（超）** | **10.18（超）** | $+0.42$ / $+0.66$ | 严重超限 |
+| 仅优空间（固定 $T_i \equiv 1.0\text{ s}$，类似 B 样条） | $7.00\text{ s}$ | $1.79$ | $1.42$ | $2.90$ | $+0.29$ / $+0.27$ | 安全但未榨干速度 |
+| 关闭避障（$\rho = 20$，时空联合） | $5.42\text{ s}$ | $2.02$ | $0.85$ | $3.00$ | **$-0.79$ / $-0.22$（撞）** | 直线穿入障碍物 |
+| 时空联合 · 温和巡航（$\rho = 5$） | $7.85\text{ s}$ | $1.55$ | $1.14$ | $2.09$ | $+0.32$ / $+0.30$ | 自动拉长时间、极柔和 |
+| **时空联合 · 均衡高速（$\rho = 20$）** | **$6.36\text{ s}$** | **$2.01$** | **$1.75$** | **$3.01$** | **$+0.26$ / $+0.24$** | **提速近 10%，全程 $C^4$** |
+| **时空联合 · 极限冲刺（$\rho = 45$）** | **$6.05\text{ s}$** | **$2.03$** | **$1.86$** | **$3.03$** | **$+0.22$ / $+0.21$** | **比固定时长快近 1 秒！** |
+
+### 交互实验 2：A* 航点 $\to$ MINCO 时空联合实时优化器（内置 $O(K)$ 带状 LU + L-BFGS）
+
+```{=html}
+<div class="interactive-lab" id="lab-minco-opt">
+  <div class="lab-header">
+    <p class="lab-title">交互实验 2：A* 离散航点 → MINCO 时空联合优化器（5 次 C⁴ + 实时时间重分配）</p>
+    <span class="lab-badge">Interactive Lab</span>
+  </div>
+  <p class="lab-desc">
+    与上一章交互实验 4 使用完全相同的 8 个 A* 航点与 2 个障碍物，浏览器内实时运行 <strong>O(K) 带状 LU + 伴随梯度反传 + L-BFGS</strong>。试着滑动<strong>时间权重 ρ</strong>（从温和巡航拉到高速冲刺）、<strong>切换“开启时间优化 Tᵢ”</strong>，或<strong>直接拖动两个红色圆形障碍物</strong>：观察路标点 q₁ ~ q₆ 如何自动滑出障碍物，同时右上角的各段时长柱状图 T₁ ~ T₇ 如何动态压缩/拉长，使下方速度与 Jerk 曲线精准贴着上限红线飞！
+  </p>
+  <div class="lab-controls">
+    <label>
+      时间激进度 ρ = <strong id="mlab2-rho-val">20</strong>
+      <input type="range" id="mlab2-rho" min="0" max="50" step="5" value="20">
+    </label>
+    <label>
+      速度上限 v_max = <strong id="mlab2-vmax-val">2.0</strong> m/s
+      <input type="range" id="mlab2-vmax" min="1.5" max="2.8" step="0.1" value="2.0">
+    </label>
+    <label>
+      加速度上限 a_max = <strong id="mlab2-amax-val">2.0</strong> m/s²
+      <input type="range" id="mlab2-amax" min="1.2" max="3.5" step="0.1" value="2.0">
+    </label>
+    <label>
+      Jerk 上限 j_max = <strong id="mlab2-jmax-val">3.0</strong> m/s³
+      <input type="range" id="mlab2-jmax" min="1.8" max="5.5" step="0.2" value="3.0">
+    </label>
+    <label>
+      <input type="checkbox" id="mlab2-opt-t" checked> 开启时间联合优化 Tᵢ
+    </label>
+    <label>
+      <input type="checkbox" id="mlab2-enable-obs" checked> 开启避障代价
+    </label>
+    <label>
+      <input type="checkbox" id="mlab2-show-init" checked> 叠加初始未优化曲线
+    </label>
+    <button type="button" class="lab-btn" id="mlab2-reset">重置场景</button>
+  </div>
+  <div class="lab-canvas-wrap">
+    <canvas id="mlab2-traj-canvas" width="760" height="305"></canvas>
+  </div>
+  <div class="lab-canvas-wrap" style="margin-top: 8px;">
+    <canvas id="mlab2-kin-canvas" width="760" height="175"></canvas>
+  </div>
+  <div class="lab-readout" id="mlab2-readout"></div>
+</div>
+```
+
+---
+
+## 五、工程选型对比：B 样条 vs MINCO 怎么选？
+
+学完这两章之后，切忌陷入“新方法全面吊打旧方法”的误区——**B 样条与 MINCO 各有不可替代的工程护城河**，实际落地应按场景取舍：
+
+| 对比维度 | 均匀 3 次 B 样条（Fast-Planner / Ego-Planner） | MINCO（GCOPTER / Ego-Planner v2） |
+| :--- | :--- | :--- |
+| **优化变量** | 空间控制点 $Q_0 \sim Q_{K+2}$（不在曲线上） | 中间路标点 $\mathbf{q}$ + 每段时长 $\mathbf{T}$（**时空联合**） |
+| **如何吃掉连续性** | 显式换基（截断幂基 $\to$ 局部小山包） | 能量最小边值问题的带状映射 $M(\mathbf{T})\mathbf{c} = \mathbf{b}(\mathbf{q})$ |
+| **平滑阶次** | 3 次 $C^2$（Jerk 为分段常数阶梯） | 5 次 $C^4$（Minimum Jerk）/ 7 次 $C^6$（Minimum Snap） |
+| **时间优化能力** | 固定 $\Delta t$ 或事后启发式时间重分配 | $\mathbf{T}$ 直接进梯度优化，压榨极限飞行时间 |
+| **安全与限幅保障** | **凸包硬保证**（连续时间 100% 零漏检，但略保守） | 离散积分采样软罚项（紧贴障碍与极限，极端时需防采样漏检） |
+| **局部修改性** | **严格局部性**（改 1 点仅动连续 4 段，远处精确为 0） | 全局隐式耦合（动 1 点需全局 $O(K)$ 带状回代，随距离衰减） |
+| **凸性与代码复杂度** | 固定 $\Delta t$ + 安全走廊可直接写成**凸 QP（全局最优）**；代码极简、低算力友好 | 含 $\mathbf{T}$ 为**强非凸优化**，需带状 LU + 伴随反传 + L-BFGS，调参更敏感 |
+
+**一句话选型口诀**：
+- **优先选 B 样条**：追求**绝对硬安全（凸包零漏检）、凸 QP 全局最优、代码极简好维护、嵌入式低算力、中低速稳健巡航 / 高频局部重规划**；
+- **优先选 MINCO**：追求**极限高速机动、时空联合压榨总飞行时间、高阶平滑（Minimum Jerk / Minimum Snap 贴合多旋翼微分平坦动力学）**，且具备非凸优化与调参工程经验。
+
+---
+
+## 六、Python 数值验算实验（纯 NumPy）
+
+以下脚本无需任何第三方优化库（仅依赖 `numpy`），一键交叉验证本章最核心的四条结论：
+
+1. **带状 LU 分解精度**：验证自写 $O(K)$ 带状 LU（下带宽 4、上带宽 2）的前向求解与转置伴随求解误差 $< 10^{-13}$；
+2. **$C^4$ 连续性验证**：验证 @eq-minco-banded 解出的 5 次分段多项式在所有内部节点处位置、速度、加速度、Jerk、Snap 全部连续（误差 $< 10^{-13}$）；
+3. **$O(K)$ 伴随梯度验证**：将 @eq-minco-grad-q 与 @eq-minco-grad-t 算出的解析梯度与中心有限差分比对，相对误差 $< 10^{-8}$；
+4. **端到端 A* $\to$ MINCO 时空联合优化**：复现第四节对比表中的 $\rho = 20$ 时空联合优化结果。
+
+```python
+import numpy as np
+
+# =========================================================================
+# 1. 基础函数：5 次幂基导数、C^2 正时间映射、O(K) 带状 LU (lb=4, ub=2)
+# =========================================================================
+def beta_derivs(t):
+    t2 = t * t; t3 = t2 * t; t4 = t3 * t; t5 = t4 * t
+    return (
+        np.array([1.0, t, t2, t3, t4, t5]),
+        np.array([0.0, 1.0, 2*t, 3*t2, 4*t3, 5*t4]),
+        np.array([0.0, 0.0, 2.0, 6*t, 12*t2, 20*t3]),
+        np.array([0.0, 0.0, 0.0, 6.0, 24*t, 60*t2]),
+        np.array([0.0, 0.0, 0.0, 0.0, 24.0, 120*t]),
+        np.array([0.0, 0.0, 0.0, 0.0, 0.0, 120.0]),
+    )
+
+def tau_to_T(tau):
+    T = np.empty_like(tau); dT = np.empty_like(tau)
+    pos = tau > 0; neg = ~pos
+    tp = tau[pos]; T[pos] = 0.5*tp*tp + tp + 1.0; dT[pos] = tp + 1.0
+    tn = tau[neg]; d = 0.5*tn*tn - tn + 1.0; T[neg] = 1.0/d; dT[neg] = (1.0 - tn)/(d*d)
+    return T, dT
+
+def T_to_tau(T):
+    tau = np.empty_like(T)
+    ge1 = T >= 1.0; lt1 = ~ge1
+    tau[ge1] = np.sqrt(2.0*T[ge1] - 1.0) - 1.0
+    tau[lt1] = 1.0 - np.sqrt(2.0/T[lt1] - 1.0)
+    return tau
+
+def banded_lu_factor(M, lb=4, ub=2):
+    n = M.shape[0]; A = M.copy(); piv = np.arange(n); ub_fill = lb + ub
+    for k in range(n):
+        r_max = min(n, k + lb + 1)
+        p = k + int(np.argmax(np.abs(A[k:r_max, k])))
+        piv[k] = p
+        c_max = min(n, k + ub_fill + 1)
+        if p != k:
+            A[[k, p], k:c_max] = A[[p, k], k:c_max]
+        for i in range(k + 1, r_max):
+            A[i, k] /= A[k, k]
+            A[i, k+1:c_max] -= A[i, k] * A[k, k+1:c_max]
+    return A, piv, lb, ub_fill
+
+def banded_lu_solve(A, piv, lb, ub_fill, b):
+    n = A.shape[0]; x = b.copy()
+    for k in range(n):
+        if piv[k] != k: x[[k, piv[k]]] = x[[piv[k], k]]
+        for i in range(k + 1, min(n, k + lb + 1)): x[i] -= A[i, k] * x[k]
+    for k in range(n - 1, -1, -1):
+        c_max = min(n, k + ub_fill + 1)
+        if k + 1 < c_max: x[k] -= A[k, k+1:c_max] @ x[k+1:c_max]
+        x[k] /= A[k, k]
+    return x
+
+def banded_lu_solve_T(A, piv, lb, ub_fill, b):
+    n = A.shape[0]; y = b.copy()
+    for k in range(n):
+        y[k] /= A[k, k]
+        for j in range(k + 1, min(n, k + ub_fill + 1)): y[j] -= A[k, j] * y[k]
+    for k in range(n - 1, -1, -1):
+        for i in range(k + 1, min(n, k + lb + 1)): y[k] -= A[i, k] * y[i]
+        if piv[k] != k: y[[k, piv[k]]] = y[[piv[k], k]]
+    return y
+
+def build_M_and_b(q, T, head_pva, tail_pva):
+    K = len(T); D = head_pva.shape[1]
+    M = np.zeros((6*K, 6*K)); b = np.zeros((6*K, D))
+    z0, z1, z2, z3, z4, _ = beta_derivs(0.0)
+    M[0, 0:6] = z0; b[0] = head_pva[0]
+    M[1, 0:6] = z1; b[1] = head_pva[1]
+    M[2, 0:6] = z2; b[2] = head_pva[2]
+    for i in range(K - 1):
+        r = 3 + 6*i
+        e0, e1, e2, e3, e4, _ = beta_derivs(T[i])
+        M[r+0, 6*i:6*i+6] = e0; b[r+0] = q[i]
+        M[r+1, 6*i:6*i+6] = e0; M[r+1, 6*(i+1):6*(i+1)+6] = -z0
+        M[r+2, 6*i:6*i+6] = e1; M[r+2, 6*(i+1):6*(i+1)+6] = -z1
+        M[r+3, 6*i:6*i+6] = e2; M[r+3, 6*(i+1):6*(i+1)+6] = -z2
+        M[r+4, 6*i:6*i+6] = e3; M[r+4, 6*(i+1):6*(i+1)+6] = -z3
+        M[r+5, 6*i:6*i+6] = e4; M[r+5, 6*(i+1):6*(i+1)+6] = -z4
+    r = 6*K - 3
+    e0, e1, e2, _, _, _ = beta_derivs(T[K-1])
+    M[r+0, 6*(K-1):6*K] = e0; b[r+0] = tail_pva[0]
+    M[r+1, 6*(K-1):6*K] = e1; b[r+1] = tail_pva[1]
+    M[r+2, 6*(K-1):6*K] = e2; b[r+2] = tail_pva[2]
+    return M, b
+
+# =========================================================================
+# 2. MINCO 前向评价 + O(K) 伴随梯度反传
+# =========================================================================
+astar = np.array([
+    [0.0, 1.0], [1.3, 1.1], [2.4, 2.6], [4.0, 2.7],
+    [5.3, 0.85], [6.9, 0.85], [8.3, 1.85], [9.5, 2.0],
+], dtype=float)
+obstacles = [(3.15, 1.45, 0.85), (6.25, 2.25, 0.85)]
+head_pva = np.array([[0.0, 1.0], [1.1, 0.2], [0.0, 0.0]])
+tail_pva = np.array([[9.5, 2.0], [1.1, 0.2], [0.0, 0.0]])
+K = 7
+
+def minco_eval(q, T, rho=20.0, enable_obs=True, v_max=2.0, a_max=2.0, j_max=3.0, kappa=10):
+    M, b = build_M_and_b(q, T, head_pva, tail_pva)
+    lu = banded_lu_factor(M)
+    c = banded_lu_solve(*lu, b)
+
+    J = rho * np.sum(T)
+    gdC = np.zeros_like(c); gdT = np.full(K, rho, dtype=float)
+    for i in range(K):
+        Ti = T[i]; T2 = Ti*Ti; T3 = T2*Ti; T4 = T3*Ti; T5 = T4*Ti
+        c3, c4, c5 = c[6*i+3], c[6*i+4], c[6*i+5]
+        J += (36*Ti*np.dot(c3,c3) + 144*T2*np.dot(c3,c4) + 240*T3*np.dot(c3,c5)
+              + 192*T3*np.dot(c4,c4) + 720*T4*np.dot(c4,c5) + 720*T5*np.dot(c5,c5))
+        gdC[6*i+3] += 72*Ti*c3 + 144*T2*c4 + 240*T3*c5
+        gdC[6*i+4] += 144*T2*c3 + 384*T3*c4 + 720*T4*c5
+        gdC[6*i+5] += 240*T3*c3 + 720*T4*c4 + 1440*T5*c5
+        j_end = 6*c3 + 24*Ti*c4 + 60*T2*c5
+        gdT[i] += np.dot(j_end, j_end)
+
+    w_obs = 1800.0 if enable_obs else 0.0
+    w_v, w_a, w_j, d_safe = 300.0, 150.0, 80.0, 0.36
+    for i in range(K):
+        ci = c[6*i:6*i+6]; Ti = T[i]; step = Ti / kappa
+        for j in range(kappa + 1):
+            s = j / kappa; t = s * Ti
+            wt = 0.5 if (j == 0 or j == kappa) else 1.0
+            b0, b1, b2, b3, b4, _ = beta_derivs(t)
+            pos = b0@ci; vel = b1@ci; acc = b2@ci; jrk = b3@ci; snp = b4@ci
+            vc = 0.0; gp = np.zeros(2); gv = np.zeros(2); ga = np.zeros(2); gj = np.zeros(2)
+            if w_obs > 0:
+                for ox, oy, rad in obstacles:
+                    diff = pos - np.array([ox, oy]); dist = np.linalg.norm(diff) + 1e-8
+                    if dist < rad + d_safe:
+                        pen = rad + d_safe - dist
+                        vc += w_obs * pen**3; gp += w_obs * (-3*pen**2) * (diff / dist)
+            for val, lim, w_k, g_arr in [(vel, v_max, w_v, gv), (acc, a_max, w_a, ga), (jrk, j_max, w_j, gj)]:
+                n2 = np.dot(val, val)
+                if n2 > lim**2:
+                    pen = n2 - lim**2; vc += w_k * pen**3; g_arr += w_k * 6 * pen**2 * val
+            if vc > 0:
+                J += wt * step * vc
+                gdC[6*i:6*i+6] += (wt*step)*(np.outer(b0,gp)+np.outer(b1,gv)+np.outer(b2,ga)+np.outer(b3,gj))
+                dvdt = np.dot(gp,vel)+np.dot(gv,acc)+np.dot(ga,jrk)+np.dot(gj,snp)
+                gdT[i] += (wt/kappa)*vc + (wt*step*s)*dvdt
+
+    G = banded_lu_solve_T(*lu, gdC)
+    grad_q = np.array([G[3 + 6*i] for i in range(K - 1)])
+    grad_T = gdT.copy()
+    for i in range(K):
+        ci = c[6*i:6*i+6]; _, b1, b2, b3, b4, b5 = beta_derivs(T[i])
+        if i < K - 1:
+            r = 3 + 6*i
+            grad_T[i] -= np.sum(G[r:r+6] * np.array([b1@ci, b1@ci, b2@ci, b3@ci, b4@ci, b5@ci]))
+        else:
+            r = 6*K - 3
+            grad_T[i] -= np.sum(G[r:r+3] * np.array([b1@ci, b2@ci, b3@ci]))
+    return J, grad_q, grad_T, c, M, lu
+
+# 验证 1 & 2：带状 LU 精度与 C^4 连续性
+q0 = astar[1:-1].copy(); T0 = np.ones(K)
+J0, gq, gT, c0, M0, lu0 = minco_eval(q0, T0)
+b0 = build_M_and_b(q0, T0, head_pva, tail_pva)[1]
+print(f"1) 带状 LU 前向最大误差: {np.max(np.abs(c0 - np.linalg.solve(M0, b0))):.2e}")
+
+max_c4 = max(
+    np.max(np.abs(beta_derivs(T0[i])[d] @ c0[6*i:6*i+6] - beta_derivs(0.0)[d] @ c0[6*(i+1):6*(i+1)+6]))
+    for i in range(K - 1) for d in range(5)
+)
+print(f"2) 内部节点 C^4 连续性最大误差 (0~4 阶导): {max_c4:.2e}")
+
+# 验证 3：O(K) 伴随梯度 vs 中心有限差分
+eps = 1e-6
+gq_fd = np.zeros_like(gq)
+for idx in np.ndindex(q0.shape):
+    qp = q0.copy(); qp[idx] += eps; qm = q0.copy(); qm[idx] -= eps
+    gq_fd[idx] = (minco_eval(qp, T0)[0] - minco_eval(qm, T0)[0]) / (2 * eps)
+gT_fd = np.array([(minco_eval(q0, T0 + eps*np.eye(K)[i])[0] - minco_eval(q0, T0 - eps*np.eye(K)[i])[0]) / (2 * eps) for i in range(K)])
+print(f"3) 伴随梯度相对误差: grad_q={np.max(np.abs(gq-gq_fd))/np.max(np.abs(gq_fd)):.2e}, "
+      f"grad_T={np.max(np.abs(gT-gT_fd))/np.max(np.abs(gT_fd)):.2e}")
+
+# 验证 4：精简 L-BFGS 跑通时空联合优化 (rho = 20)
+def lbfgs(fg, x0, max_iter=150, m=8):
+    x = x0.copy(); f, g = fg(x); sl, yl, rl = [], [], []
+    for _ in range(max_iter):
+        gn = np.linalg.norm(g)
+        if gn < 1e-4: break
+        qv = g.copy(); al = []
+        for s, y, r in zip(reversed(sl), reversed(yl), reversed(rl)):
+            a = r * np.dot(s, qv); al.append(a); qv -= a * y
+        rd = (np.dot(sl[-1], yl[-1]) / (np.dot(yl[-1], yl[-1]) + 1e-12)) * qv if sl else qv / (gn + 1.0)
+        for s, y, r, a in zip(sl, yl, rl, reversed(al)): rd += s * (a - r * np.dot(y, rd))
+        d = -rd; dg = np.dot(g, d)
+        if dg >= 0: d = -g / (gn + 1.0); dg = np.dot(g, d)
+        step = 1.0
+        for _ in range(25):
+            xn = x + step * d; fn, gn_v = fg(xn)
+            if np.isfinite(fn) and fn <= f + 1e-4 * step * dg: break
+            step *= 0.5
+        sv, yv = xn - x, gn_v - g; sy = np.dot(sv, yv)
+        if sy > 1e-10:
+            if len(sl) == m: sl.pop(0); yl.pop(0); rl.pop(0)
+            sl.append(sv); yl.append(yv); rl.append(1.0 / sy)
+        x, f, g = xn, fn, gn_v
+    return x
+
+def fg_full(x):
+    q = x[:2*(K-1)].reshape(K-1, 2); T, dT = tau_to_T(x[2*(K-1):])
+    J, gq_, gT_, _, _, _ = minco_eval(q, T, rho=20.0)
+    return J, np.concatenate([gq_.ravel(), gT_ * dT])
+
+x_opt = lbfgs(fg_full, np.concatenate([q0.ravel(), T_to_tau(T0)]))
+q_opt = x_opt[:2*(K-1)].reshape(K-1, 2); T_opt, _ = tau_to_T(x_opt[2*(K-1):])
+c_opt = minco_eval(q_opt, T_opt, rho=20.0)[3]
+ps, vs, accs, jrks = [], [], [], []
+for i in range(K):
+    ci = c_opt[6*i:6*i+6]
+    for t in np.linspace(0, T_opt[i], 40):
+        b0, b1, b2, b3, _, _ = beta_derivs(t)
+        ps.append(b0@ci); vs.append(b1@ci); accs.append(b2@ci); jrks.append(b3@ci)
+ps, vs, accs, jrks = np.array(ps), np.array(vs), np.array(accs), np.array(jrks)
+clears = [round(float(np.min(np.linalg.norm(ps - np.array([ox, oy]), axis=1)) - r), 3) for ox, oy, r in obstacles]
+print(f"4) 时空联合优化结果 (rho=20): T_total={T_opt.sum():.2f}s, "
+      f"max|v|={np.linalg.norm(vs,axis=1).max():.2f}, max|a|={np.linalg.norm(accs,axis=1).max():.2f}, "
+      f"max|j|={np.linalg.norm(jrks,axis=1).max():.2f}, clearances={clears}")
+```
+
+[^diff-flat]: **微分平坦性（Differential Flatness）**：四旋翼的完整 12 维动力学状态（位置、速度、姿态、角速度）与 4 路电机控制输入，均可完全由平坦输出 $[x(t), y(t), z(t), \psi(t)]$ 及其最高 4 阶时间导数代数解析地反推出来——具体而言，加速度 $p^{(2)}$ 决定推力大小与机体系 $z$ 轴指向，Jerk $p^{(3)}$ 决定机体角速度，Snap $p^{(4)}$ 决定角加速度与电机力矩。因此对多旋翼规划轨迹时，本质上是在光滑平坦输出空间中优化 5 次（Minimum Jerk）或 7 次（Minimum Snap）分段多项式。
+
+[^banded-lu]: **带状 LU 分解（Banded LU Factorization）**：若 $n \times n$ 矩阵 $M$ 的非零元素全部落在主对角线下方 $l$ 条次对角线与上方 $u$ 条超对角线内（即 $M_{ij} = 0$ 对所有 $i - j > l$ 或 $j - i > u$ 成立），高斯消元每一步只需更新下方 $l$ 行与右侧 $l + u$ 列（含列主元填充），总浮点运算量从稠密矩阵的 $\frac{2}{3}n^3$ 骤降至 $O\bigl(n\,l(l + u)\bigr)$；对 MINCO 而言带宽为常数，复杂度严格为 $O(K)$。
+
+[^lbfgs]: **L-BFGS（Limited-memory BFGS）**：一种经典的大规模无约束拟牛顿优化算法。它无需显式计算或存储二阶海森矩阵，仅保留最近 $m$ 步（通常 $m = 6 \sim 10$）的位置差 $s_k = x_{k+1} - x_k$ 与梯度差 $y_k = g_{k+1} - g_k$，通过两趟向量内积循环（Two-loop Recursion）近似逆海森方向，兼具 $O(n)$ 内存开销与接近牛顿法的超线性收敛速度，是 MINCO / GCOPTER 的默认后端求解器。
+
+```{=html}
+<script>
+(function () {
+  function isDark() {
+    return document.body.classList.contains("quarto-dark");
+  }
+
+  function themeColors() {
+    if (isDark()) {
+      return {
+        bg: "#0f172a",
+        grid: "#1e293b",
+        axis: "#475569",
+        text: "#cbd5e1",
+        muted: "#94a3b8",
+        accent: "#60a5fa",
+        danger: "#f87171",
+        green: "#34d399",
+        amber: "#fbbf24"
+      };
+    }
+    return {
+      bg: "#ffffff",
+      grid: "#eef2f7",
+      axis: "#94a3b8",
+      text: "#1e293b",
+      muted: "#64748b",
+      accent: "#2563a6",
+      danger: "#dc2626",
+      green: "#16a34a",
+      amber: "#d97706"
+    };
+  }
+
+  // ==========================================================
+  // Shared MINCO Core (s=3 quintic, C^4 continuous, O(K) Banded LU)
+  // ==========================================================
+  function betaDerivs(t) {
+    var t2 = t * t, t3 = t2 * t, t4 = t3 * t, t5 = t4 * t;
+    return [
+      [1, t, t2, t3, t4, t5],
+      [0, 1, 2 * t, 3 * t2, 4 * t3, 5 * t4],
+      [0, 0, 2, 6 * t, 12 * t2, 20 * t3],
+      [0, 0, 0, 6, 24 * t, 60 * t2],
+      [0, 0, 0, 0, 24, 120 * t],
+      [0, 0, 0, 0, 0, 120]
+    ];
+  }
+
+  function tauToT(tau) {
+    var T = [], dT = [];
+    for (var i = 0; i < tau.length; i++) {
+      var v = tau[i];
+      if (v > 0) {
+        T.push(0.5 * v * v + v + 1.0);
+        dT.push(v + 1.0);
+      } else {
+        var d = 0.5 * v * v - v + 1.0;
+        T.push(1.0 / d);
+        dT.push((1.0 - v) / (d * d));
+      }
+    }
+    return { T: T, dT: dT };
+  }
+
+  function TToTau(T) {
+    return T.map(function (v) {
+      return v >= 1.0 ? Math.sqrt(2.0 * v - 1.0) - 1.0 : 1.0 - Math.sqrt(2.0 / v - 1.0);
+    });
+  }
+
+  // Build flat 6K x 6K banded matrix M (lb=4, ub=2) and RHS bx, by
+  function buildMINCO(q, T, headPVA, tailPVA) {
+    var K = T.length;
+    var n = 6 * K;
+    var lb = 4, ub = 2, ubFill = lb + ub;
+    var stride = lb + ubFill + 1; // store band col (j - i + lb) for j in [i-lb, i+ubFill]
+    var B = new Float64Array(n * stride);
+    var bx = new Float64Array(n);
+    var by = new Float64Array(n);
+
+    function setM(r, c, val) {
+      B[r * stride + (c - r + lb)] = val;
+    }
+
+    var z = betaDerivs(0);
+    for (var k = 0; k < 3; k++) {
+      for (var c = 0; c < 6; c++) if (z[k][c] !== 0) setM(k, c, z[k][c]);
+      bx[k] = headPVA[k][0]; by[k] = headPVA[k][1];
+    }
+
+    for (var i = 0; i < K - 1; i++) {
+      var r = 3 + 6 * i;
+      var e = betaDerivs(T[i]);
+      var c0 = 6 * i, c1 = 6 * (i + 1);
+      for (var cc = 0; cc < 6; cc++) setM(r, c0 + cc, e[0][cc]);
+      bx[r] = q[i][0]; by[r] = q[i][1];
+      for (var d = 0; d < 5; d++) {
+        for (var cc2 = 0; cc2 < 6; cc2++) {
+          if (e[d][cc2] !== 0) setM(r + 1 + d, c0 + cc2, e[d][cc2]);
+          if (z[d][cc2] !== 0) setM(r + 1 + d, c1 + cc2, -z[d][cc2]);
+        }
+      }
+    }
+
+    var re = 6 * K - 3;
+    var ef = betaDerivs(T[K - 1]);
+    var cf = 6 * (K - 1);
+    for (var kf = 0; kf < 3; kf++) {
+      for (var ccf = 0; ccf < 6; ccf++) if (ef[kf][ccf] !== 0) setM(re + kf, cf + ccf, ef[kf][ccf]);
+      bx[re + kf] = tailPVA[kf][0]; by[re + kf] = tailPVA[kf][1];
+    }
+
+    // In-place O(K) Banded LU with partial pivoting
+    var piv = new Int32Array(n);
+    for (var col = 0; col < n; col++) {
+      var rMax = Math.min(n, col + lb + 1);
+      var p = col;
+      var best = Math.abs(B[col * stride + lb]);
+      for (var r2 = col + 1; r2 < rMax; r2++) {
+        var val = Math.abs(B[r2 * stride + (col - r2 + lb)]);
+        if (val > best) { best = val; p = r2; }
+      }
+      piv[col] = p;
+      var cMax = Math.min(n, col + ubFill + 1);
+      if (p !== col) {
+        for (var j = col; j < cMax; j++) {
+          var i1 = col * stride + (j - col + lb);
+          var i2 = p * stride + (j - p + lb);
+          var tmp = B[i1]; B[i1] = B[i2]; B[i2] = tmp;
+        }
+      }
+      var diag = B[col * stride + lb];
+      for (var r3 = col + 1; r3 < rMax; r3++) {
+        var mult = B[r3 * stride + (col - r3 + lb)] / diag;
+        B[r3 * stride + (col - r3 + lb)] = mult;
+        for (var j2 = col + 1; j2 < cMax; j2++) {
+          B[r3 * stride + (j2 - r3 + lb)] -= mult * B[col * stride + (j2 - col + lb)];
+        }
+      }
+    }
+
+    function solve(rx, ry) {
+      var x = new Float64Array(rx), y = new Float64Array(ry);
+      for (var k2 = 0; k2 < n; k2++) {
+        var p2 = piv[k2];
+        if (p2 !== k2) {
+          var tx = x[k2]; x[k2] = x[p2]; x[p2] = tx;
+          var ty = y[k2]; y[k2] = y[p2]; y[p2] = ty;
+        }
+        var rM = Math.min(n, k2 + lb + 1);
+        for (var r4 = k2 + 1; r4 < rM; r4++) {
+          var m = B[r4 * stride + (k2 - r4 + lb)];
+          x[r4] -= m * x[k2];
+          y[r4] -= m * y[k2];
+        }
+      }
+      for (var k3 = n - 1; k3 >= 0; k3--) {
+        var cM = Math.min(n, k3 + ubFill + 1);
+        var sx = x[k3], sy = y[k3];
+        for (var j3 = k3 + 1; j3 < cM; j3++) {
+          var u = B[k3 * stride + (j3 - k3 + lb)];
+          sx -= u * x[j3]; sy -= u * y[j3];
+        }
+        var d2 = B[k3 * stride + lb];
+        x[k3] = sx / d2; y[k3] = sy / d2;
+      }
+      return { cx: x, cy: y };
+    }
+
+    function solveT(rx, ry) {
+      var x = new Float64Array(rx), y = new Float64Array(ry);
+      for (var k2 = 0; k2 < n; k2++) {
+        var d2 = B[k2 * stride + lb];
+        x[k2] /= d2; y[k2] /= d2;
+        var cM = Math.min(n, k2 + ubFill + 1);
+        for (var j3 = k2 + 1; j3 < cM; j3++) {
+          var u = B[k2 * stride + (j3 - k2 + lb)];
+          x[j3] -= u * x[k2]; y[j3] -= u * y[k2];
+        }
+      }
+      for (var k3 = n - 1; k3 >= 0; k3--) {
+        var rM = Math.min(n, k3 + lb + 1);
+        var sx = x[k3], sy = y[k3];
+        for (var r4 = k3 + 1; r4 < rM; r4++) {
+          var m = B[r4 * stride + (k3 - r4 + lb)];
+          sx -= m * x[r4]; sy -= m * y[r4];
+        }
+        x[k3] = sx; y[k3] = sy;
+        var p2 = piv[k3];
+        if (p2 !== k3) {
+          var tx = x[k3]; x[k3] = x[p2]; x[p2] = tx;
+          var ty = y[k3]; y[k3] = y[p2]; y[p2] = ty;
+        }
+      }
+      return { gx: x, gy: y };
+    }
+
+    var sol = solve(bx, by);
+    return { cx: sol.cx, cy: sol.cy, solveT: solveT };
+  }
+
+  function dot6(b, arr, off) {
+    return b[0] * arr[off] + b[1] * arr[off + 1] + b[2] * arr[off + 2] +
+           b[3] * arr[off + 3] + b[4] * arr[off + 4] + b[5] * arr[off + 5];
+  }
+
+  function sampleMINCO(cx, cy, T, stepsPerSeg) {
+    var K = T.length;
+    var ts = [], ps = [], vs = [], accs = [], jrks = [];
+    var tAcc = 0;
+    for (var i = 0; i < K; i++) {
+      var off = 6 * i, Ti = T[i];
+      var endJ = (i === K - 1) ? stepsPerSeg : stepsPerSeg - 1;
+      for (var j = 0; j <= endJ; j++) {
+        var t = (j / stepsPerSeg) * Ti;
+        var b = betaDerivs(t);
+        var px = dot6(b[0], cx, off), py = dot6(b[0], cy, off);
+        var vx = dot6(b[1], cx, off), vy = dot6(b[1], cy, off);
+        var ax = dot6(b[2], cx, off), ay = dot6(b[2], cy, off);
+        var jx = dot6(b[3], cx, off), jy = dot6(b[3], cy, off);
+        ts.push(tAcc + t);
+        ps.push([px, py]);
+        vs.push(Math.sqrt(vx * vx + vy * vy));
+        accs.push(Math.sqrt(ax * ax + ay * ay));
+        jrks.push(Math.sqrt(jx * jx + jy * jy));
+      }
+      tAcc += Ti;
+    }
+    return { ts: ts, ps: ps, vs: vs, accs: accs, jrks: jrks, tTotal: tAcc };
+  }
+
+  function computeEnergy(cx, cy, T) {
+    var E = 0;
+    for (var i = 0; i < T.length; i++) {
+      var off = 6 * i, Ti = T[i], T2 = Ti * Ti, T3 = T2 * Ti, T4 = T3 * Ti, T5 = T4 * Ti;
+      var c3x = cx[off + 3], c4x = cx[off + 4], c5x = cx[off + 5];
+      var c3y = cy[off + 3], c4y = cy[off + 4], c5y = cy[off + 5];
+      E += 36 * Ti * (c3x * c3x + c3y * c3y)
+        + 144 * T2 * (c3x * c4x + c3y * c4y)
+        + 240 * T3 * (c3x * c5x + c3y * c5y)
+        + 192 * T3 * (c4x * c4x + c4y * c4y)
+        + 720 * T4 * (c4x * c5x + c4y * c5y)
+        + 720 * T5 * (c5x * c5x + c5y * c5y);
+    }
+    return E;
+  }
+
+  // ==========================================================
+  // LAB 1: Interactive MINCO Minimum-Energy BVP & C^4 Visualizer
+  // ==========================================================
+  function initMincoLab1() {
+    var trajCanvas = document.getElementById("mlab1-traj-canvas");
+    var kinCanvas = document.getElementById("mlab1-kin-canvas");
+    if (!trajCanvas || !kinCanvas) return;
+    var tCtx = trajCanvas.getContext("2d");
+    var kCtx = kinCanvas.getContext("2d");
+
+    var sliders = [
+      document.getElementById("mlab1-t1"),
+      document.getElementById("mlab1-t2"),
+      document.getElementById("mlab1-t3"),
+      document.getElementById("mlab1-t4")
+    ];
+    var vals = [
+      document.getElementById("mlab1-t1-val"),
+      document.getElementById("mlab1-t2-val"),
+      document.getElementById("mlab1-t3-val"),
+      document.getElementById("mlab1-t4-val")
+    ];
+    var resetBtn = document.getElementById("mlab1-reset");
+    var readout = document.getElementById("mlab1-readout");
+
+    var headPVA = [[0.5, 1.4], [1.2, 0.3], [0, 0]];
+    var tailPVA = [[9.5, 1.6], [1.2, -0.2], [0, 0]];
+    var defaultQ = [[2.8, 2.7], [5.2, 0.9], [7.4, 2.5]];
+    var qPts = defaultQ.map(function (p) { return [p[0], p[1]]; });
+    var dragIdx = -1;
+    var segColors = ["#e11d48", "#d97706", "#059669", "#2563eb"];
+
+    var padL = 42, padR = 20, padT = 20, padB = 26;
+    var xMin = 0, xMax = 10, yMin = 0, yMax = 3.6;
+    function wx(x) { return padL + ((x - xMin) / (xMax - xMin)) * (trajCanvas.width - padL - padR); }
+    function wy(y) { return padT + ((yMax - y) / (yMax - yMin)) * (trajCanvas.height - padT - padB); }
+    function invWx(cx) { return xMin + ((cx - padL) / (trajCanvas.width - padL - padR)) * (xMax - xMin); }
+    function invWy(cy) { return yMax - ((cy - padT) / (trajCanvas.height - padT - padB)) * (yMax - yMin); }
+
+    function draw() {
+      var C = themeColors();
+      var T = sliders.map(function (s, i) {
+        var v = parseFloat(s.value);
+        vals[i].textContent = v.toFixed(2);
+        return v;
+      });
+      var minco = buildMINCO(qPts, T, headPVA, tailPVA);
+      var tr = sampleMINCO(minco.cx, minco.cy, T, 32);
+      var energy = computeEnergy(minco.cx, minco.cy, T);
+
+      // Trajectory canvas
+      var W = trajCanvas.width, H = trajCanvas.height;
+      tCtx.fillStyle = C.bg; tCtx.fillRect(0, 0, W, H);
+      tCtx.strokeStyle = C.grid; tCtx.lineWidth = 1;
+      for (var gx = 0; gx <= 10; gx++) { tCtx.beginPath(); tCtx.moveTo(wx(gx), padT); tCtx.lineTo(wx(gx), H - padB); tCtx.stroke(); }
+      for (var gy = 0; gy <= 3; gy++) { tCtx.beginPath(); tCtx.moveTo(padL, wy(gy)); tCtx.lineTo(W - padR, wy(gy)); tCtx.stroke(); }
+
+      // Draw each segment in distinct color
+      var steps = 32;
+      for (var s = 0; s < 4; s++) {
+        tCtx.strokeStyle = segColors[s];
+        tCtx.lineWidth = 3.2;
+        tCtx.beginPath();
+        for (var j = 0; j <= steps; j++) {
+          var t = (j / steps) * T[s];
+          var b0 = betaDerivs(t)[0];
+          var px = dot6(b0, minco.cx, 6 * s), py = dot6(b0, minco.cy, 6 * s);
+          if (j === 0) tCtx.moveTo(wx(px), wy(py)); else tCtx.lineTo(wx(px), wy(py));
+        }
+        tCtx.stroke();
+      }
+
+      // Start & End anchors
+      [[headPVA[0], "起点"], [tailPVA[0], "终点"]].forEach(function (pair) {
+        var p = pair[0];
+        tCtx.fillStyle = C.text;
+        tCtx.beginPath(); tCtx.arc(wx(p[0]), wy(p[1]), 5.5, 0, Math.PI * 2); tCtx.fill();
+        tCtx.font = "bold 11px -apple-system, sans-serif"; tCtx.textAlign = "center";
+        tCtx.fillText(pair[1], wx(p[0]), wy(p[1]) + 18);
+      });
+
+      // Draggable waypoints q1..q3 (directly ON the curve!)
+      qPts.forEach(function (qp, idx) {
+        tCtx.beginPath(); tCtx.arc(wx(qp[0]), wy(qp[1]), 8, 0, Math.PI * 2);
+        tCtx.fillStyle = C.accent; tCtx.fill();
+        tCtx.strokeStyle = "#ffffff"; tCtx.lineWidth = 2; tCtx.stroke();
+        tCtx.fillStyle = C.text; tCtx.font = "bold 11px -apple-system, sans-serif"; tCtx.textAlign = "center";
+        tCtx.fillText("q" + (idx + 1) + " (可拖)", wx(qp[0]), wy(qp[1]) - 13);
+      });
+
+      // Triple kinematics canvas (v, a, smooth C^4 Jerk!)
+      var KW = kinCanvas.width, KH = kinCanvas.height;
+      kCtx.fillStyle = C.bg; kCtx.fillRect(0, 0, KW, KH);
+      var third = KW / 3;
+      function plotKin(x0, x1, title, valsArr, color) {
+        var pL = x0 + 36, pR = x1 - 10, pT = 22, pB = 24;
+        var pw = pR - pL, ph = KH - pT - pB;
+        var yTop = Math.max(1.0, Math.max.apply(null, valsArr) * 1.18);
+        function tx(t) { return pL + (t / tr.tTotal) * pw; }
+        function ty(v) { return pT + ((yTop - v) / yTop) * ph; }
+        kCtx.strokeStyle = C.grid; kCtx.lineWidth = 1;
+        var ta = 0;
+        for (var i = 0; i <= 4; i++) {
+          kCtx.beginPath(); kCtx.moveTo(tx(ta), pT); kCtx.lineTo(tx(ta), KH - pB); kCtx.stroke();
+          if (i < 4) ta += T[i];
+        }
+        kCtx.strokeStyle = C.axis; kCtx.lineWidth = 1.2;
+        kCtx.beginPath(); kCtx.moveTo(pL, pT); kCtx.lineTo(pL, KH - pB); kCtx.lineTo(pR, KH - pB); kCtx.stroke();
+        kCtx.strokeStyle = color; kCtx.lineWidth = 2.3;
+        kCtx.beginPath();
+        tr.ts.forEach(function (t, i) {
+          if (i === 0) kCtx.moveTo(tx(t), ty(valsArr[i])); else kCtx.lineTo(tx(t), ty(valsArr[i]));
+        });
+        kCtx.stroke();
+        kCtx.fillStyle = C.text; kCtx.font = "bold 11px -apple-system, sans-serif"; kCtx.textAlign = "left";
+        kCtx.fillText(title, pL, pT - 7);
+        kCtx.fillStyle = C.muted; kCtx.font = "10px -apple-system, sans-serif"; kCtx.textAlign = "right";
+        kCtx.fillText(yTop.toFixed(1), pL - 4, pT + 4);
+        kCtx.fillText("0.0", pL - 4, KH - pB + 3);
+        kCtx.textAlign = "center";
+        kCtx.fillText("0s", pL, KH - 8);
+        kCtx.fillText(tr.tTotal.toFixed(1) + "s", pR - 6, KH - 8);
+      }
+
+      plotKin(0, third, "速度 ‖v(t)‖ (m/s)", tr.vs, C.accent);
+      plotKin(third, third * 2, "加速度 ‖a(t)‖ (m/s²)", tr.accs, C.amber);
+      plotKin(third * 2, KW, "Jerk ‖j(t)‖（光滑连续 = C⁴！）", tr.jrks, C.green);
+
+      readout.innerHTML =
+        "<span>总时长 T_total = <strong>" + tr.tTotal.toFixed(2) + " s</strong></span>" +
+        "<span>控制能量 J_E = ∫‖j‖²dt = <strong>" + energy.toFixed(2) + "</strong></span>" +
+        "<span>峰值：v = <strong>" + Math.max.apply(null, tr.vs).toFixed(2) + "</strong> m/s，" +
+        "a = <strong>" + Math.max.apply(null, tr.accs).toFixed(2) + "</strong> m/s²，" +
+        "j = <strong>" + Math.max.apply(null, tr.jrks).toFixed(2) + "</strong> m/s³</span>";
+    }
+
+    function getPos(evt) {
+      var rect = trajCanvas.getBoundingClientRect();
+      var cx = (evt.touches ? evt.touches[0].clientX : evt.clientX) - rect.left;
+      var cy = (evt.touches ? evt.touches[0].clientY : evt.clientY) - rect.top;
+      return { cx: cx * (trajCanvas.width / rect.width), cy: cy * (trajCanvas.height / rect.height) };
+    }
+    trajCanvas.addEventListener("mousedown", function (evt) {
+      var p = getPos(evt);
+      for (var i = 0; i < qPts.length; i++) {
+        var dx = p.cx - wx(qPts[i][0]), dy = p.cy - wy(qPts[i][1]);
+        if (dx * dx + dy * dy <= 225) { dragIdx = i; evt.preventDefault(); return; }
+      }
+    });
+    window.addEventListener("mousemove", function (evt) {
+      if (dragIdx === -1) return;
+      var p = getPos(evt);
+      qPts[dragIdx][0] = Math.max(1.0, Math.min(9.0, invWx(p.cx)));
+      qPts[dragIdx][1] = Math.max(0.3, Math.min(3.3, invWy(p.cy)));
+      draw();
+    });
+    window.addEventListener("mouseup", function () { dragIdx = -1; });
+    sliders.forEach(function (s) { s.addEventListener("input", draw); });
+    resetBtn.addEventListener("click", function () {
+      qPts = defaultQ.map(function (p) { return [p[0], p[1]]; });
+      sliders.forEach(function (s) { s.value = "1.30"; });
+      draw();
+    });
+    draw();
+    return draw;
+  }
+
+  // ==========================================================
+  // LAB 2: Full A* -> MINCO Spatial-Temporal L-BFGS Optimizer
+  // ==========================================================
+  function initMincoLab2() {
+    var trajCanvas = document.getElementById("mlab2-traj-canvas");
+    var kinCanvas = document.getElementById("mlab2-kin-canvas");
+    if (!trajCanvas || !kinCanvas) return;
+    var tCtx = trajCanvas.getContext("2d");
+    var kCtx = kinCanvas.getContext("2d");
+
+    var rhoSlider = document.getElementById("mlab2-rho");
+    var vmaxSlider = document.getElementById("mlab2-vmax");
+    var amaxSlider = document.getElementById("mlab2-amax");
+    var jmaxSlider = document.getElementById("mlab2-jmax");
+    var optTCheck = document.getElementById("mlab2-opt-t");
+    var obsCheck = document.getElementById("mlab2-enable-obs");
+    var initCheck = document.getElementById("mlab2-show-init");
+    var resetBtn = document.getElementById("mlab2-reset");
+    var rhoVal = document.getElementById("mlab2-rho-val");
+    var vmaxVal = document.getElementById("mlab2-vmax-val");
+    var amaxVal = document.getElementById("mlab2-amax-val");
+    var jmaxVal = document.getElementById("mlab2-jmax-val");
+    var readout = document.getElementById("mlab2-readout");
+
+    var K = 7;
+    var astar = [
+      [0.0, 1.0], [1.3, 1.1], [2.4, 2.6], [4.0, 2.7],
+      [5.3, 0.85], [6.9, 0.85], [8.3, 1.85], [9.5, 2.0]
+    ];
+    var headPVA = [[0.0, 1.0], [1.1, 0.2], [0.0, 0.0]];
+    var tailPVA = [[9.5, 2.0], [1.1, 0.2], [0.0, 0.0]];
+    var defaultObs = [
+      { x: 3.15, y: 1.45, r: 0.85 },
+      { x: 6.25, y: 2.25, r: 0.85 }
+    ];
+    var obstacles = defaultObs.map(function (o) { return { x: o.x, y: o.y, r: o.r }; });
+    var draggingObs = -1;
+
+    function evalCostAndGrad(q, T, rho, vMax, aMax, jMax, enableObs) {
+      var minco = buildMINCO(q, T, headPVA, tailPVA);
+      var cx = minco.cx, cy = minco.cy;
+      var n = 6 * K;
+      var gdCx = new Float64Array(n), gdCy = new Float64Array(n);
+      var gdT = new Float64Array(K);
+      var J = 0;
+
+      for (var i = 0; i < K; i++) {
+        var off = 6 * i, Ti = T[i], T2 = Ti * Ti, T3 = T2 * Ti, T4 = T3 * Ti, T5 = T4 * Ti;
+        J += rho * Ti;
+        gdT[i] = rho;
+        var c3x = cx[off + 3], c4x = cx[off + 4], c5x = cx[off + 5];
+        var c3y = cy[off + 3], c4y = cy[off + 4], c5y = cy[off + 5];
+        J += 36 * Ti * (c3x * c3x + c3y * c3y)
+          + 144 * T2 * (c3x * c4x + c3y * c4y)
+          + 240 * T3 * (c3x * c5x + c3y * c5y)
+          + 192 * T3 * (c4x * c4x + c4y * c4y)
+          + 720 * T4 * (c4x * c5x + c4y * c5y)
+          + 720 * T5 * (c5x * c5x + c5y * c5y);
+        gdCx[off + 3] += 72 * Ti * c3x + 144 * T2 * c4x + 240 * T3 * c5x;
+        gdCy[off + 3] += 72 * Ti * c3y + 144 * T2 * c4y + 240 * T3 * c5y;
+        gdCx[off + 4] += 144 * T2 * c3x + 384 * T3 * c4x + 720 * T4 * c5x;
+        gdCy[off + 4] += 144 * T2 * c3y + 384 * T3 * c4y + 720 * T4 * c5y;
+        gdCx[off + 5] += 240 * T3 * c3x + 720 * T4 * c4x + 1440 * T5 * c5x;
+        gdCy[off + 5] += 240 * T3 * c3y + 720 * T4 * c4y + 1440 * T5 * c5y;
+        var jex = 6 * c3x + 24 * Ti * c4x + 60 * T2 * c5x;
+        var jey = 6 * c3y + 24 * Ti * c4y + 60 * T2 * c5y;
+        gdT[i] += jex * jex + jey * jey;
+      }
+
+      var kappa = 10;
+      var wObs = enableObs ? 1800.0 : 0.0, wV = 300.0, wA = 150.0, wJ = 80.0, dSafe = 0.36;
+      var vMax2 = vMax * vMax, aMax2 = aMax * aMax, jMax2 = jMax * jMax;
+
+      for (var seg = 0; seg < K; seg++) {
+        var soff = 6 * seg, Ts = T[seg], step = Ts / kappa;
+        for (var j = 0; j <= kappa; j++) {
+          var s = j / kappa, t = s * Ts;
+          var wt = (j === 0 || j === kappa) ? 0.5 : 1.0;
+          var b = betaDerivs(t);
+          var px = dot6(b[0], cx, soff), py = dot6(b[0], cy, soff);
+          var vx = dot6(b[1], cx, soff), vy = dot6(b[1], cy, soff);
+          var ax = dot6(b[2], cx, soff), ay = dot6(b[2], cy, soff);
+          var jx = dot6(b[3], cx, soff), jy = dot6(b[3], cy, soff);
+          var sx = dot6(b[4], cx, soff), sy = dot6(b[4], cy, soff);
+
+          var vc = 0, gpx = 0, gpy = 0, gvx = 0, gvy = 0, gax = 0, gay = 0, gjx = 0, gjy = 0;
+          if (wObs > 0) {
+            for (var o = 0; o < obstacles.length; o++) {
+              var dx = px - obstacles[o].x, dy = py - obstacles[o].y;
+              var dist = Math.sqrt(dx * dx + dy * dy) + 1e-8;
+              var thresh = obstacles[o].r + dSafe;
+              if (dist < thresh) {
+                var pen = thresh - dist;
+                vc += wObs * pen * pen * pen;
+                var f = wObs * (-3 * pen * pen) / dist;
+                gpx += f * dx; gpy += f * dy;
+              }
+            }
+          }
+          var v2 = vx * vx + vy * vy;
+          if (v2 > vMax2) { var pv = v2 - vMax2; vc += wV * pv * pv * pv; var fv = wV * 6 * pv * pv; gvx += fv * vx; gvy += fv * vy; }
+          var a2 = ax * ax + ay * ay;
+          if (a2 > aMax2) { var pa = a2 - aMax2; vc += wA * pa * pa * pa; var fa = wA * 6 * pa * pa; gax += fa * ax; gay += fa * ay; }
+          var j2 = jx * jx + jy * jy;
+          if (j2 > jMax2) { var pj = j2 - jMax2; vc += wJ * pj * pj * pj; var fj = wJ * 6 * pj * pj; gjx += fj * jx; gjy += fj * jy; }
+
+          if (vc > 0) {
+            var ws = wt * step;
+            J += ws * vc;
+            for (var k = 0; k < 6; k++) {
+              gdCx[soff + k] += ws * (b[0][k] * gpx + b[1][k] * gvx + b[2][k] * gax + b[3][k] * gjx);
+              gdCy[soff + k] += ws * (b[0][k] * gpy + b[1][k] * gvy + b[2][k] * gay + b[3][k] * gjy);
+            }
+            var dvdt = gpx * vx + gpy * vy + gvx * ax + gvy * ay + gax * jx + gay * jy + gjx * sx + gjy * sy;
+            gdT[seg] += (wt / kappa) * vc + ws * s * dvdt;
+          }
+        }
+      }
+
+      // O(K) Adjoint propagation
+      var adj = minco.solveT(gdCx, gdCy);
+      var gx = adj.gx, gy = adj.gy;
+      var gradQ = [];
+      for (var qi = 0; qi < K - 1; qi++) {
+        gradQ.push([gx[3 + 6 * qi], gy[3 + 6 * qi]]);
+      }
+      var gradT = new Float64Array(gdT);
+      for (var ti = 0; ti < K; ti++) {
+        var toff = 6 * ti;
+        var eb = betaDerivs(T[ti]);
+        var d1x = dot6(eb[1], cx, toff), d1y = dot6(eb[1], cy, toff);
+        var d2x = dot6(eb[2], cx, toff), d2y = dot6(eb[2], cy, toff);
+        var d3x = dot6(eb[3], cx, toff), d3y = dot6(eb[3], cy, toff);
+        if (ti < K - 1) {
+          var r = 3 + 6 * ti;
+          var d4x = dot6(eb[4], cx, toff), d4y = dot6(eb[4], cy, toff);
+          var d5x = dot6(eb[5], cx, toff), d5y = dot6(eb[5], cy, toff);
+          gradT[ti] -= (gx[r] * d1x + gy[r] * d1y) + (gx[r + 1] * d1x + gy[r + 1] * d1y)
+            + (gx[r + 2] * d2x + gy[r + 2] * d2y) + (gx[r + 3] * d3x + gy[r + 3] * d3y)
+            + (gx[r + 4] * d4x + gy[r + 4] * d4y) + (gx[r + 5] * d5x + gy[r + 5] * d5y);
+        } else {
+          var rf = 6 * K - 3;
+          gradT[ti] -= (gx[rf] * d1x + gy[rf] * d1y) + (gx[rf + 1] * d2x + gy[rf + 1] * d2y)
+            + (gx[rf + 2] * d3x + gy[rf + 2] * d3y);
+        }
+      }
+      return { J: J, gradQ: gradQ, gradT: gradT, cx: cx, cy: cy };
+    }
+
+    function dotArr(a, b) { var s = 0; for (var i = 0; i < a.length; i++) s += a[i] * b[i]; return s; }
+
+    function solveLBFGS(rho, vMax, aMax, jMax, optT, enableObs) {
+      var dim = 2 * (K - 1) + K;
+      var x = new Float64Array(dim);
+      for (var i = 0; i < K - 1; i++) { x[2 * i] = astar[i + 1][0]; x[2 * i + 1] = astar[i + 1][1]; }
+      // T_init = 1.0 => tau_init = 0.0 (already 0)
+
+      function fg(xv) {
+        var q = [], tau = [];
+        for (var i = 0; i < K - 1; i++) q.push([xv[2 * i], xv[2 * i + 1]]);
+        for (var j = 0; j < K; j++) tau.push(xv[2 * (K - 1) + j]);
+        var mapped = tauToT(tau);
+        var res = evalCostAndGrad(q, mapped.T, rho, vMax, aMax, jMax, enableObs);
+        var g = new Float64Array(dim);
+        for (var i2 = 0; i2 < K - 1; i2++) { g[2 * i2] = res.gradQ[i2][0]; g[2 * i2 + 1] = res.gradQ[i2][1]; }
+        for (var j2 = 0; j2 < K; j2++) g[2 * (K - 1) + j2] = optT ? res.gradT[j2] * mapped.dT[j2] : 0;
+        return { f: res.J, g: g };
+      }
+
+      var cur = fg(x), f = cur.f, g = cur.g;
+      var sl = [], yl = [], rl = [], m = 8;
+
+      for (var it = 0; it < 120; it++) {
+        var gn = Math.sqrt(dotArr(g, g));
+        if (gn < 1e-3) break;
+        var qv = new Float64Array(g);
+        var al = [];
+        for (var k = sl.length - 1; k >= 0; k--) {
+          var a = rl[k] * dotArr(sl[k], qv);
+          al.push(a);
+          for (var idx = 0; idx < dim; idx++) qv[idx] -= a * yl[k][idx];
+        }
+        var rd = new Float64Array(dim);
+        var scale = sl.length > 0 ? dotArr(sl[sl.length - 1], yl[yl.length - 1]) / (dotArr(yl[yl.length - 1], yl[yl.length - 1]) + 1e-12) : 1.0 / (gn + 1.0);
+        for (var idx2 = 0; idx2 < dim; idx2++) rd[idx2] = scale * qv[idx2];
+        for (var k2 = 0; k2 < sl.length; k2++) {
+          var b = rl[k2] * dotArr(yl[k2], rd);
+          var diffA = al[sl.length - 1 - k2] - b;
+          for (var idx3 = 0; idx3 < dim; idx3++) rd[idx3] += sl[k2][idx3] * diffA;
+        }
+        var d = new Float64Array(dim);
+        for (var idx4 = 0; idx4 < dim; idx4++) d[idx4] = -rd[idx4];
+        var dg = dotArr(g, d);
+        if (dg >= 0) {
+          for (var idx5 = 0; idx5 < dim; idx5++) d[idx5] = -g[idx5] / (gn + 1.0);
+          dg = dotArr(g, d);
+        }
+        var step = 1.0, xn = null, nxt = null;
+        for (var ls = 0; ls < 20; ls++) {
+          xn = new Float64Array(dim);
+          for (var idx6 = 0; idx6 < dim; idx6++) xn[idx6] = x[idx6] + step * d[idx6];
+          nxt = fg(xn);
+          if (isFinite(nxt.f) && nxt.f <= f + 1e-4 * step * dg) break;
+          step *= 0.5;
+        }
+        var sv = new Float64Array(dim), yv = new Float64Array(dim);
+        for (var idx7 = 0; idx7 < dim; idx7++) { sv[idx7] = xn[idx7] - x[idx7]; yv[idx7] = nxt.g[idx7] - g[idx7]; }
+        var sy = dotArr(sv, yv);
+        if (sy > 1e-10) {
+          if (sl.length === m) { sl.shift(); yl.shift(); rl.shift(); }
+          sl.push(sv); yl.push(yv); rl.push(1.0 / sy);
+        }
+        x = xn; f = nxt.f; g = nxt.g;
+      }
+
+      var qOpt = [], tauOpt = [];
+      for (var qi = 0; qi < K - 1; qi++) qOpt.push([x[2 * qi], x[2 * qi + 1]]);
+      for (var ti = 0; ti < K; ti++) tauOpt.push(x[2 * (K - 1) + ti]);
+      var TOpt = tauToT(tauOpt).T;
+      var fin = buildMINCO(qOpt, TOpt, headPVA, tailPVA);
+      return { q: qOpt, T: TOpt, cx: fin.cx, cy: fin.cy };
+    }
+
+    var padL = 42, padR = 165, padT = 22, padB = 28;
+    var xMin = -0.6, xMax = 10.2, yMin = -0.2, yMax = 4.0;
+    function wx(x) { return padL + ((x - xMin) / (xMax - xMin)) * (trajCanvas.width - padL - padR); }
+    function wy(y) { return padT + ((yMax - y) / (yMax - yMin)) * (trajCanvas.height - padT - padB); }
+    function invWx(cx) { return xMin + ((cx - padL) / (trajCanvas.width - padL - padR)) * (xMax - xMin); }
+    function invWy(cy) { return yMax - ((cy - padT) / (trajCanvas.height - padT - padB)) * (yMax - yMin); }
+    function scaleR(r) { return r * (trajCanvas.width - padL - padR) / (xMax - xMin); }
+
+    function draw() {
+      var C = themeColors();
+      var rho = parseFloat(rhoSlider.value);
+      var vMax = parseFloat(vmaxSlider.value);
+      var aMax = parseFloat(amaxSlider.value);
+      var jMax = parseFloat(jmaxSlider.value);
+      rhoVal.textContent = rho.toFixed(0);
+      vmaxVal.textContent = vMax.toFixed(1);
+      amaxVal.textContent = aMax.toFixed(1);
+      jmaxVal.textContent = jMax.toFixed(1);
+
+      var qInit = astar.slice(1, K);
+      var TInit = [1, 1, 1, 1, 1, 1, 1];
+      var mInit = buildMINCO(qInit, TInit, headPVA, tailPVA);
+      var trInit = sampleMINCO(mInit.cx, mInit.cy, TInit, 24);
+
+      var opt = solveLBFGS(rho, vMax, aMax, jMax, optTCheck.checked, obsCheck.checked);
+      var trOpt = sampleMINCO(opt.cx, opt.cy, opt.T, 24);
+
+      // ---- 1. Draw 2D Trajectory + Right-Side Segment Duration Bar Chart ----
+      var W = trajCanvas.width, H = trajCanvas.height;
+      tCtx.fillStyle = C.bg; tCtx.fillRect(0, 0, W, H);
+      var plotRight = W - padR;
+
+      // Grid
+      tCtx.strokeStyle = C.grid; tCtx.lineWidth = 1;
+      for (var gx = 0; gx <= 10; gx++) { tCtx.beginPath(); tCtx.moveTo(wx(gx), padT); tCtx.lineTo(wx(gx), H - padB); tCtx.stroke(); }
+      for (var gy = 0; gy <= 4; gy++) { tCtx.beginPath(); tCtx.moveTo(padL, wy(gy)); tCtx.lineTo(plotRight, wy(gy)); tCtx.stroke(); }
+      tCtx.fillStyle = C.muted; tCtx.font = "10px -apple-system, sans-serif"; tCtx.textAlign = "center";
+      for (var lx = 0; lx <= 10; lx += 2) tCtx.fillText(lx + "m", wx(lx), H - 10);
+      tCtx.textAlign = "right";
+      for (var ly = 0; ly <= 4; ly++) tCtx.fillText(ly + "m", padL - 6, wy(ly) + 3);
+
+      // Obstacles
+      obstacles.forEach(function (o, idx) {
+        var cxp = wx(o.x), cyp = wy(o.y), rad = scaleR(o.r);
+        if (obsCheck.checked) {
+          tCtx.save(); tCtx.setLineDash([4, 4]); tCtx.strokeStyle = C.danger; tCtx.globalAlpha = 0.35; tCtx.lineWidth = 1.1;
+          tCtx.beginPath(); tCtx.arc(cxp, cyp, scaleR(o.r + 0.36), 0, Math.PI * 2); tCtx.stroke(); tCtx.restore();
+        }
+        tCtx.fillStyle = C.danger; tCtx.globalAlpha = 0.24;
+        tCtx.beginPath(); tCtx.arc(cxp, cyp, rad, 0, Math.PI * 2); tCtx.fill();
+        tCtx.globalAlpha = 1.0; tCtx.strokeStyle = C.danger; tCtx.lineWidth = 2;
+        tCtx.beginPath(); tCtx.arc(cxp, cyp, rad, 0, Math.PI * 2); tCtx.stroke();
+        tCtx.fillStyle = C.danger; tCtx.font = "bold 10px -apple-system, sans-serif"; tCtx.textAlign = "center";
+        tCtx.fillText("障碍 " + (idx + 1), cxp, cyp + 4);
+      });
+
+      // A* polyline
+      tCtx.save(); tCtx.setLineDash([6, 4]); tCtx.strokeStyle = C.muted; tCtx.lineWidth = 1.6;
+      tCtx.beginPath();
+      astar.forEach(function (p, i) { if (i === 0) tCtx.moveTo(wx(p[0]), wy(p[1])); else tCtx.lineTo(wx(p[0]), wy(p[1])); });
+      tCtx.stroke(); tCtx.restore();
+
+      // Unoptimized initial MINCO
+      if (initCheck.checked) {
+        tCtx.save(); tCtx.setLineDash([5, 4]); tCtx.strokeStyle = "#f59e0b"; tCtx.lineWidth = 1.8;
+        tCtx.beginPath();
+        trInit.ps.forEach(function (p, i) { if (i === 0) tCtx.moveTo(wx(p[0]), wy(p[1])); else tCtx.lineTo(wx(p[0]), wy(p[1])); });
+        tCtx.stroke(); tCtx.restore();
+      }
+
+      // Optimized MINCO trajectory
+      tCtx.strokeStyle = C.green; tCtx.lineWidth = 3.2;
+      tCtx.beginPath();
+      trOpt.ps.forEach(function (p, i) { if (i === 0) tCtx.moveTo(wx(p[0]), wy(p[1])); else tCtx.lineTo(wx(p[0]), wy(p[1])); });
+      tCtx.stroke();
+
+      // Optimized waypoints q1..q6 ON the trajectory
+      opt.q.forEach(function (qp, idx) {
+        tCtx.beginPath(); tCtx.arc(wx(qp[0]), wy(qp[1]), 4.8, 0, Math.PI * 2);
+        tCtx.fillStyle = C.accent; tCtx.fill();
+        tCtx.strokeStyle = "#ffffff"; tCtx.lineWidth = 1.5; tCtx.stroke();
+        tCtx.fillStyle = C.text; tCtx.font = "10px -apple-system, sans-serif"; tCtx.textAlign = "center";
+        tCtx.fillText("q" + (idx + 1), wx(qp[0]), wy(qp[1]) - 9);
+      });
+
+      // Start/Goal markers
+      [[astar[0], "起点"], [astar[K], "终点"]].forEach(function (pair) {
+        tCtx.fillStyle = C.text;
+        tCtx.beginPath(); tCtx.arc(wx(pair[0][0]), wy(pair[0][1]), 4.5, 0, Math.PI * 2); tCtx.fill();
+        tCtx.font = "bold 10px -apple-system, sans-serif"; tCtx.textAlign = "center";
+        tCtx.fillText(pair[1], wx(pair[0][0]), wy(pair[0][1]) + 15);
+      });
+
+      // Legend
+      tCtx.textAlign = "left"; tCtx.font = "11px -apple-system, sans-serif";
+      tCtx.fillStyle = C.muted; tCtx.fillText("┄ A* 折线", padL + 6, padT + 12);
+      if (initCheck.checked) { tCtx.fillStyle = "#f59e0b"; tCtx.fillText("┄ 初始 MINCO (7.0s)", padL + 84, padT + 12); }
+      tCtx.fillStyle = C.green; tCtx.fillText("━ 优化后 MINCO（可拖红圆）", padL + 225, padT + 12);
+
+      // Right panel: Segment duration bar chart T1..T7
+      var bx0 = plotRight + 14, bw = W - bx0 - 12;
+      tCtx.strokeStyle = C.grid; tCtx.lineWidth = 1;
+      tCtx.beginPath(); tCtx.moveTo(plotRight + 6, padT); tCtx.lineTo(plotRight + 6, H - padB); tCtx.stroke();
+      tCtx.fillStyle = C.text; tCtx.font = "bold 11px -apple-system, sans-serif"; tCtx.textAlign = "left";
+      tCtx.fillText("各段时长 Tᵢ (s)", bx0, padT + 6);
+      tCtx.fillStyle = C.accent; tCtx.font = "10px -apple-system, sans-serif";
+      tCtx.fillText("总计 " + trOpt.tTotal.toFixed(2) + " s (原 7.00s)", bx0, padT + 22);
+      var barMaxT = Math.max(1.6, Math.max.apply(null, opt.T) * 1.1);
+      var barTop = padT + 34, rowH = (H - padB - barTop) / K;
+      // Reference dashed line at T = 1.0 s
+      var xRef = bx0 + 24 + (1.0 / barMaxT) * (bw - 52);
+      tCtx.save(); tCtx.setLineDash([3, 3]); tCtx.strokeStyle = C.muted; tCtx.lineWidth = 1;
+      tCtx.beginPath(); tCtx.moveTo(xRef, barTop - 4); tCtx.lineTo(xRef, H - padB); tCtx.stroke(); tCtx.restore();
+      opt.T.forEach(function (ti, idx) {
+        var yBar = barTop + idx * rowH + 4;
+        var bh = Math.max(10, rowH - 10);
+        var bl = (ti / barMaxT) * (bw - 52);
+        tCtx.fillStyle = C.muted; tCtx.font = "10px -apple-system, sans-serif"; tCtx.textAlign = "left";
+        tCtx.fillText("T" + (idx + 1), bx0, yBar + bh - 2);
+        tCtx.fillStyle = optTCheck.checked ? C.accent : C.muted;
+        tCtx.globalAlpha = 0.85;
+        tCtx.fillRect(bx0 + 24, yBar, bl, bh);
+        tCtx.globalAlpha = 1.0;
+        tCtx.fillStyle = C.text; tCtx.fillText(ti.toFixed(2), bx0 + 27 + bl, yBar + bh - 2);
+      });
+
+      // ---- 2. Triple Kinematics Canvas (v, a, C^4 smooth Jerk!) ----
+      var KW = kinCanvas.width, KH = kinCanvas.height;
+      kCtx.fillStyle = C.bg; kCtx.fillRect(0, 0, KW, KH);
+      var third = KW / 3;
+      var tEndMax = Math.max(trOpt.tTotal, initCheck.checked ? trInit.tTotal : 0);
+
+      function drawKinSub(x0, x1, title, unit, arrInit, arrOpt, limit, yTop) {
+        var pL = x0 + 36, pR = x1 - 10, pT = 24, pB = 26;
+        var pw = pR - pL, ph = KH - pT - pB;
+        function tx(t) { return pL + (t / tEndMax) * pw; }
+        function ty(v) { return pT + ((yTop - Math.min(yTop, v)) / yTop) * ph; }
+        kCtx.strokeStyle = C.grid; kCtx.lineWidth = 1;
+        [0, yTop * 0.5, yTop].forEach(function (yv) { kCtx.beginPath(); kCtx.moveTo(pL, ty(yv)); kCtx.lineTo(pR, ty(yv)); kCtx.stroke(); });
+        kCtx.strokeStyle = C.axis; kCtx.lineWidth = 1.2;
+        kCtx.beginPath(); kCtx.moveTo(pL, pT); kCtx.lineTo(pL, KH - pB); kCtx.lineTo(pR, KH - pB); kCtx.stroke();
+
+        // Limit line
+        kCtx.save(); kCtx.setLineDash([5, 4]); kCtx.strokeStyle = C.danger; kCtx.lineWidth = 1.6;
+        kCtx.beginPath(); kCtx.moveTo(pL, ty(limit)); kCtx.lineTo(pR, ty(limit)); kCtx.stroke(); kCtx.restore();
+
+        // Init curve (orange dashed)
+        if (initCheck.checked) {
+          kCtx.save(); kCtx.setLineDash([4, 3]); kCtx.strokeStyle = "#f59e0b"; kCtx.lineWidth = 1.5;
+          kCtx.beginPath();
+          trInit.ts.forEach(function (t, i) { if (i === 0) kCtx.moveTo(tx(t), ty(arrInit[i])); else kCtx.lineTo(tx(t), ty(arrInit[i])); });
+          kCtx.stroke(); kCtx.restore();
+        }
+        // Optimized curve (green solid)
+        kCtx.strokeStyle = C.green; kCtx.lineWidth = 2.3;
+        kCtx.beginPath();
+        trOpt.ts.forEach(function (t, i) { if (i === 0) kCtx.moveTo(tx(t), ty(arrOpt[i])); else kCtx.lineTo(tx(t), ty(arrOpt[i])); });
+        kCtx.stroke();
+
+        // End time marker for optimized trajectory
+        kCtx.save(); kCtx.setLineDash([2, 3]); kCtx.strokeStyle = C.green; kCtx.lineWidth = 1.2;
+        kCtx.beginPath(); kCtx.moveTo(tx(trOpt.tTotal), pT); kCtx.lineTo(tx(trOpt.tTotal), KH - pB); kCtx.stroke(); kCtx.restore();
+
+        kCtx.fillStyle = C.text; kCtx.font = "bold 11px -apple-system, sans-serif"; kCtx.textAlign = "left";
+        kCtx.fillText(title, pL, pT - 8);
+        kCtx.fillStyle = C.danger; kCtx.font = "10px -apple-system, sans-serif"; kCtx.textAlign = "right";
+        kCtx.fillText("≤" + limit.toFixed(1) + unit, pR, ty(limit) - 4);
+        kCtx.fillStyle = C.muted;
+        [0, yTop * 0.5, yTop].forEach(function (yv) { kCtx.fillText(yv.toFixed(1), pL - 4, ty(yv) + 3); });
+        kCtx.textAlign = "center";
+        kCtx.fillText("0s", pL, KH - 9);
+        kCtx.fillText(trOpt.tTotal.toFixed(1) + "s", tx(trOpt.tTotal), KH - 9);
+      }
+
+      var maxV = Math.max.apply(null, trOpt.vs), maxA = Math.max.apply(null, trOpt.accs), maxJ = Math.max.apply(null, trOpt.jrks);
+      var maxV0 = Math.max.apply(null, trInit.vs), maxA0 = Math.max.apply(null, trInit.accs), maxJ0 = Math.max.apply(null, trInit.jrks);
+
+      drawKinSub(0, third, "速度 ‖v(t)‖", "m/s", trInit.vs, trOpt.vs, vMax, Math.max(3.0, vMax + 0.8, maxV0 + 0.2));
+      drawKinSub(third, third * 2, "加速度 ‖a(t)‖", "m/s²", trInit.accs, trOpt.accs, aMax, Math.max(4.0, aMax + 0.8, maxA0 + 0.2));
+      drawKinSub(third * 2, KW, "Jerk ‖j(t)‖（光滑连续 C⁴）", "m/s³", trInit.jrks, trOpt.jrks, jMax, Math.max(6.0, jMax + 1.5, Math.min(11.0, maxJ0 + 0.4)));
+
+      var minClear = Infinity;
+      obstacles.forEach(function (o) {
+        trOpt.ps.forEach(function (p) {
+          var c = Math.sqrt((p[0] - o.x) * (p[0] - o.x) + (p[1] - o.y) * (p[1] - o.y)) - o.r;
+          if (c < minClear) minClear = c;
+        });
+      });
+
+      var vOk = maxV <= vMax + 0.06, aOk = maxA <= aMax + 0.06, jOk = maxJ <= jMax + 0.08, cOk = minClear > 0;
+      readout.innerHTML =
+        "<span>总时长：<strong style='color:" + C.accent + "'>" + trOpt.tTotal.toFixed(2) + " s</strong>（初始 7.00 s）</span>" +
+        "<span>v：<strong style='color:" + (vOk ? C.green : C.danger) + "'>" + maxV.toFixed(2) + "</strong>/" + vMax.toFixed(1) + "</span>" +
+        "<span>a：<strong style='color:" + (aOk ? C.green : C.danger) + "'>" + maxA.toFixed(2) + "</strong>/" + aMax.toFixed(1) + "</span>" +
+        "<span>Jerk：<strong style='color:" + (jOk ? C.green : C.danger) + "'>" + maxJ.toFixed(2) + "</strong>/" + jMax.toFixed(1) + "</span>" +
+        "<span>最小障碍余量：<strong style='color:" + (cOk ? C.green : C.danger) + "'>" + (minClear >= 0 ? "+" : "") + minClear.toFixed(2) + " m</strong>" + (cOk ? " ✓" : " ✗") + "</span>";
+    }
+
+    function getPos(evt) {
+      var rect = trajCanvas.getBoundingClientRect();
+      var cx = (evt.touches ? evt.touches[0].clientX : evt.clientX) - rect.left;
+      var cy = (evt.touches ? evt.touches[0].clientY : evt.clientY) - rect.top;
+      return { cx: cx * (trajCanvas.width / rect.width), cy: cy * (trajCanvas.height / rect.height) };
+    }
+    trajCanvas.addEventListener("mousedown", function (evt) {
+      var p = getPos(evt);
+      for (var i = 0; i < obstacles.length; i++) {
+        var dx = p.cx - wx(obstacles[i].x), dy = p.cy - wy(obstacles[i].y);
+        if (dx * dx + dy * dy <= Math.pow(scaleR(obstacles[i].r) + 6, 2)) { draggingObs = i; evt.preventDefault(); return; }
+      }
+    });
+    window.addEventListener("mousemove", function (evt) {
+      if (draggingObs === -1) return;
+      var p = getPos(evt);
+      obstacles[draggingObs].x = Math.max(1.2, Math.min(8.4, invWx(p.cx)));
+      obstacles[draggingObs].y = Math.max(0.4, Math.min(3.4, invWy(p.cy)));
+      draw();
+    });
+    window.addEventListener("mouseup", function () { draggingObs = -1; });
+
+    [rhoSlider, vmaxSlider, amaxSlider, jmaxSlider].forEach(function (s) { s.addEventListener("input", draw); });
+    [optTCheck, obsCheck, initCheck].forEach(function (c) { c.addEventListener("change", draw); });
+    resetBtn.addEventListener("click", function () {
+      obstacles = defaultObs.map(function (o) { return { x: o.x, y: o.y, r: o.r }; });
+      rhoSlider.value = "20"; vmaxSlider.value = "2.0"; amaxSlider.value = "2.0"; jmaxSlider.value = "3.0";
+      optTCheck.checked = true; obsCheck.checked = true; initCheck.checked = true;
+      draw();
+    });
+    draw();
+    return draw;
+  }
+
+  function bootMincoLabs() {
+    var redraws = [initMincoLab1(), initMincoLab2()].filter(Boolean);
+    var observer = new MutationObserver(function () {
+      redraws.forEach(function (fn) { fn(); });
+    });
+    observer.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bootMincoLabs);
+  } else {
+    bootMincoLabs();
+  }
+})();
+</script>
+```
